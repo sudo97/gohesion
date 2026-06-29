@@ -10,6 +10,34 @@ type Entry struct {
 
 type Islands [][]Entry
 
+// Cohesion returns the probability that two randomly picked entries
+// belong to the same island.
+//
+// Formula: sum((size(island)/size(total))^2)
+//
+// Properties:
+//   - 1.0 when all entries are in one island
+//   - lower values when entries are spread across many similarly-sized islands
+//   - for the same number of islands, larger islands increase cohesion
+func (islands Islands) Cohesion() float64 {
+	total := 0
+	for _, group := range islands {
+		total += len(group)
+	}
+
+	if total == 0 {
+		return 1
+	}
+
+	cohesion := 0.0
+	for _, group := range islands {
+		p := float64(len(group)) / float64(total)
+		cohesion += p * p
+	}
+
+	return cohesion
+}
+
 func GroupIslands(entries []Entry) Islands {
 	if len(entries) == 0 {
 		return [][]Entry{}
