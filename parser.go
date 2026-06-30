@@ -39,7 +39,7 @@ func ParseEntriesFromString(src string) ([]Entry, error) {
 	parser := tree_sitter.NewParser()
 	defer parser.Close()
 
-	if err := parser.SetLanguage(tree_sitter.NewLanguage(tree_sitter_typescript.LanguageTypescript())); err != nil {
+	if err := parser.SetLanguage(tree_sitter.NewLanguage(tree_sitter_typescript.LanguageTSX())); err != nil {
 		return nil, err
 	}
 
@@ -173,7 +173,6 @@ func extractTopLevelDeclaration(node *tree_sitter.Node, code []byte, decls *[]de
 				*nextID = *nextID + 1
 			}
 		}
-		return
 		return
 	default:
 		return

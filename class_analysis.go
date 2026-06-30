@@ -52,7 +52,7 @@ func AnalyzeClassesFromString(src string, maxCutSize int, minClusterSize int) ([
 	parser := tree_sitter.NewParser()
 	defer parser.Close()
 
-	if err := parser.SetLanguage(tree_sitter.NewLanguage(tree_sitter_typescript.LanguageTypescript())); err != nil {
+	if err := parser.SetLanguage(tree_sitter.NewLanguage(tree_sitter_typescript.LanguageTSX())); err != nil {
 		return nil, err
 	}
 
