@@ -16,12 +16,6 @@ type outputMember struct {
 	Col  int    `json:"col"`
 }
 
-type outputGroup struct {
-	GroupID int            `json:"groupId"`
-	Members []outputMember `json:"members"`
-	Seams   []outputSeam   `json:"seams"`
-}
-
 type outputCutEdge struct {
 	FromID   int    `json:"fromId"`
 	FromDecl string `json:"fromDecl"`
@@ -39,15 +33,24 @@ type outputSeam struct {
 	RightMembers []outputMember  `json:"rightMembers"`
 }
 
-type analysisOutput struct {
+type outputGroup struct {
+	GroupID int            `json:"groupId"`
+	Members []outputMember `json:"members"`
+	Seams   []outputSeam   `json:"seams"`
+}
+
+type outputClass struct {
+	ClassName string        `json:"className"`
 	NumGroups int           `json:"numGroups"`
 	Cohesion  float64       `json:"cohesion"`
 	Groups    []outputGroup `json:"groups"`
 }
 
-type groupedSeam struct {
-	GroupID int
-	Seam    Islands
+type analysisOutput struct {
+	NumGroups int           `json:"numGroups"`
+	Cohesion  float64       `json:"cohesion"`
+	Groups    []outputGroup `json:"groups"`
+	Classes   []outputClass `json:"classes"`
 }
 
 func main() {
@@ -77,28 +80,32 @@ func main() {
 	}
 
 	path := flag.Arg(0)
-	file, err := os.Open(path)
+	data, err := os.ReadFile(path)
 	if err != nil {
-		fmt.Fprintf(os.Stderr, "error opening file: %v\n", err)
+		fmt.Fprintf(os.Stderr, "error reading file: %v\n", err)
 		os.Exit(1)
 	}
-	defer file.Close()
 
-	entries, err := ParseEntriesFromReader(file)
+	src := string(data)
+	entries, err := ParseEntriesFromString(src)
 	if err != nil {
-		fmt.Fprintf(os.Stderr, "error parsing file: %v\n", err)
+		fmt.Fprintf(os.Stderr, "error parsing module entries: %v\n", err)
+		os.Exit(1)
+	}
+
+	classAnalyses, err := AnalyzeClassesFromString(src, *maxCut, *minCluster)
+	if err != nil {
+		fmt.Fprintf(os.Stderr, "error analyzing classes: %v\n", err)
 		os.Exit(1)
 	}
 
 	islands := GroupIslands(entries)
-	groupedSeams := make([]groupedSeam, 0)
-	for i, group := range islands {
-		seamsForGroup := FindEdgeSeams(group, *maxCut, *minCluster)
-		for _, seam := range seamsForGroup {
-			groupedSeams = append(groupedSeams, groupedSeam{GroupID: i + 1, Seam: seam})
-		}
+	result := analysisOutput{
+		NumGroups: len(islands),
+		Cohesion:  islands.Cohesion(),
+		Groups:    buildOutputGroups(entries, islands, *maxCut, *minCluster),
+		Classes:   buildOutputClasses(classAnalyses, *maxCut, *minCluster),
 	}
-	result := buildAnalysisOutput(entries, islands, groupedSeams)
 
 	if *jsonOut {
 		encoder := json.NewEncoder(os.Stdout)
@@ -113,7 +120,20 @@ func main() {
 	printAsciiReport(path, result, *tableMaxCol)
 }
 
-func buildAnalysisOutput(entries []Entry, islands Islands, seams []groupedSeam) analysisOutput {
+func buildOutputClasses(classes []ClassAnalysis, maxCutSize int, minClusterSize int) []outputClass {
+	out := make([]outputClass, 0, len(classes))
+	for _, c := range classes {
+		out = append(out, outputClass{
+			ClassName: c.ClassName,
+			NumGroups: len(c.Islands),
+			Cohesion:  c.Cohesion(),
+			Groups:    buildOutputGroups(c.Members, c.Islands, maxCutSize, minClusterSize),
+		})
+	}
+	return out
+}
+
+func buildOutputGroups(entries []Entry, islands Islands, maxCutSize int, minClusterSize int) []outputGroup {
 	groups := make([]outputGroup, 0, len(islands))
 	for i, group := range islands {
 		groups = append(groups, outputGroup{
@@ -123,37 +143,29 @@ func buildAnalysisOutput(entries []Entry, islands Islands, seams []groupedSeam) 
 		})
 	}
 
-	seamCountersByGroup := map[int]int{}
-	for _, grouped := range seams {
-		partition := grouped.Seam
-		if len(partition) != 2 {
-			continue
-		}
-		left := toOutputMembers(partition[0])
-		right := toOutputMembers(partition[1])
-		cutEdges := seamCutEdges(entries, left, right)
-		seamCountersByGroup[grouped.GroupID]++
-		outSeam := outputSeam{
-			SeamID:       seamCountersByGroup[grouped.GroupID],
-			LeftSize:     len(left),
-			RightSize:    len(right),
-			CutSize:      len(cutEdges),
-			CutEdges:     cutEdges,
-			LeftMembers:  left,
-			RightMembers: right,
-		}
+	for i, island := range islands {
+		seams := FindEdgeSeams(island, maxCutSize, minClusterSize)
+		for seamIndex, partition := range seams {
+			if len(partition) != 2 {
+				continue
+			}
+			left := toOutputMembers(partition[0])
+			right := toOutputMembers(partition[1])
+			cutEdges := seamCutEdges(entries, left, right)
 
-		groupIndex := grouped.GroupID - 1
-		if groupIndex >= 0 && groupIndex < len(groups) {
-			groups[groupIndex].Seams = append(groups[groupIndex].Seams, outSeam)
+			groups[i].Seams = append(groups[i].Seams, outputSeam{
+				SeamID:       seamIndex + 1,
+				LeftSize:     len(left),
+				RightSize:    len(right),
+				CutSize:      len(cutEdges),
+				CutEdges:     cutEdges,
+				LeftMembers:  left,
+				RightMembers: right,
+			})
 		}
 	}
 
-	return analysisOutput{
-		NumGroups: len(islands),
-		Cohesion:  islands.Cohesion(),
-		Groups:    groups,
-	}
+	return groups
 }
 
 func toOutputMembers(group []Entry) []outputMember {
@@ -179,9 +191,33 @@ func printAsciiReport(path string, result analysisOutput, tableMaxCol int) {
 	fmt.Printf("cohesion: %.4f\n", result.Cohesion)
 	fmt.Println()
 
-	fmt.Println("Islands")
-	islandRows := make([][]string, 0, len(result.Groups))
-	for _, group := range result.Groups {
+	fmt.Println("Module islands")
+	printTable(tableMaxCol, []string{"groupId", "size", "members"}, islandRowsForGroups(result.Groups))
+	fmt.Println()
+
+	fmt.Println("Module potential bridges (seams)")
+	printTable(tableMaxCol, []string{"groupId", "seamId", "leftSize", "rightSize", "cutSize", "cutEdges", "leftMembers", "rightMembers"}, seamRowsForGroups(result.Groups))
+	fmt.Println()
+
+	fmt.Println("Classes")
+	if len(result.Classes) == 0 {
+		fmt.Println("none")
+		return
+	}
+
+	for _, class := range result.Classes {
+		fmt.Printf("class: %s\n", class.ClassName)
+		fmt.Printf("numGroups: %d\n", class.NumGroups)
+		fmt.Printf("cohesion: %.4f\n", class.Cohesion)
+		printTable(tableMaxCol, []string{"groupId", "size", "members"}, islandRowsForGroups(class.Groups))
+		printTable(tableMaxCol, []string{"groupId", "seamId", "leftSize", "rightSize", "cutSize", "cutEdges", "leftMembers", "rightMembers"}, seamRowsForGroups(class.Groups))
+		fmt.Println()
+	}
+}
+
+func islandRowsForGroups(groups []outputGroup) [][]string {
+	rows := make([][]string, 0, len(groups))
+	for _, group := range groups {
 		memberLines := make([]string, 0, len(group.Members))
 		for _, member := range group.Members {
 			memberLines = append(memberLines, fmt.Sprintf("%s (#%d) [%d:%d]", member.Decl, member.ID, member.Line, member.Col))
@@ -191,23 +227,23 @@ func printAsciiReport(path string, result analysisOutput, tableMaxCol int) {
 			membersCell = strings.Join(memberLines, "\n")
 		}
 
-		islandRows = append(islandRows, []string{
+		rows = append(rows, []string{
 			fmt.Sprintf("%d", group.GroupID),
 			fmt.Sprintf("%d", len(group.Members)),
 			membersCell,
 		})
 	}
-	if len(islandRows) == 0 {
-		islandRows = append(islandRows, []string{"-", "0", "none"})
+	if len(rows) == 0 {
+		rows = append(rows, []string{"-", "0", "none"})
 	}
-	printTable(tableMaxCol, []string{"groupId", "size", "members"}, islandRows)
-	fmt.Println()
+	return rows
+}
 
-	fmt.Println("Potential bridges (seams)")
-	seamRows := make([][]string, 0)
-	for _, group := range result.Groups {
+func seamRowsForGroups(groups []outputGroup) [][]string {
+	rows := make([][]string, 0)
+	for _, group := range groups {
 		for _, seam := range group.Seams {
-			seamRows = append(seamRows, []string{
+			rows = append(rows, []string{
 				fmt.Sprintf("%d", group.GroupID),
 				fmt.Sprintf("%d", seam.SeamID),
 				fmt.Sprintf("%d", seam.LeftSize),
@@ -219,10 +255,10 @@ func printAsciiReport(path string, result analysisOutput, tableMaxCol int) {
 			})
 		}
 	}
-	if len(seamRows) == 0 {
-		seamRows = append(seamRows, []string{"-", "-", "0", "0", "0", "none", "none", "none"})
+	if len(rows) == 0 {
+		rows = append(rows, []string{"-", "-", "0", "0", "0", "none", "none", "none"})
 	}
-	printTable(tableMaxCol, []string{"groupId", "seamId", "leftSize", "rightSize", "cutSize", "cutEdges", "leftMembers", "rightMembers"}, seamRows)
+	return rows
 }
 
 func joinCutEdges(edges []outputCutEdge) string {
