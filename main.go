@@ -54,6 +54,7 @@ func main() {
 	jsonOut := flag.Bool("json", false, "Emit machine-readable JSON")
 	maxCut := flag.Int("max-cut", 2, "Maximum number of edges to cut when searching for seams")
 	minCluster := flag.Int("min-cluster", 3, "Minimum number of entries required on each side of a seam")
+	tableMaxCol := flag.Int("table-max-col", 60, "Max width per column in ASCII table output (0 = no wrapping)")
 
 	flag.Usage = func() {
 		fmt.Fprintf(flag.CommandLine.Output(), "Usage: %s [options] <path-to-typescript-file>\n\n", os.Args[0])
@@ -109,7 +110,7 @@ func main() {
 		return
 	}
 
-	printAsciiReport(path, result)
+	printAsciiReport(path, result, *tableMaxCol)
 }
 
 func buildAnalysisOutput(entries []Entry, islands Islands, seams []groupedSeam) analysisOutput {
@@ -171,35 +172,35 @@ func toOutputMembers(group []Entry) []outputMember {
 	return members
 }
 
-func printAsciiReport(path string, result analysisOutput) {
+func printAsciiReport(path string, result analysisOutput, tableMaxCol int) {
 	fmt.Println("Analysis")
-	printTable(
-		[]string{"metric", "value"},
-		[][]string{
-			{"file", path},
-			{"numGroups", fmt.Sprintf("%d", result.NumGroups)},
-			{"cohesion", fmt.Sprintf("%.4f", result.Cohesion)},
-		},
-	)
+	fmt.Printf("file: %s\n", path)
+	fmt.Printf("numGroups: %d\n", result.NumGroups)
+	fmt.Printf("cohesion: %.4f\n", result.Cohesion)
 	fmt.Println()
 
 	fmt.Println("Islands")
-	islandRows := make([][]string, 0)
+	islandRows := make([][]string, 0, len(result.Groups))
 	for _, group := range result.Groups {
+		memberLines := make([]string, 0, len(group.Members))
 		for _, member := range group.Members {
-			islandRows = append(islandRows, []string{
-				fmt.Sprintf("%d", group.GroupID),
-				fmt.Sprintf("%d", member.ID),
-				member.Decl,
-				fmt.Sprintf("%d", member.Line),
-				fmt.Sprintf("%d", member.Col),
-			})
+			memberLines = append(memberLines, fmt.Sprintf("%s (#%d) [%d:%d]", member.Decl, member.ID, member.Line, member.Col))
 		}
+		membersCell := "none"
+		if len(memberLines) > 0 {
+			membersCell = strings.Join(memberLines, "\n")
+		}
+
+		islandRows = append(islandRows, []string{
+			fmt.Sprintf("%d", group.GroupID),
+			fmt.Sprintf("%d", len(group.Members)),
+			membersCell,
+		})
 	}
 	if len(islandRows) == 0 {
-		islandRows = append(islandRows, []string{"-", "-", "none", "-", "-"})
+		islandRows = append(islandRows, []string{"-", "0", "none"})
 	}
-	printTable([]string{"groupId", "memberId", "decl", "line", "col"}, islandRows)
+	printTable(tableMaxCol, []string{"groupId", "size", "members"}, islandRows)
 	fmt.Println()
 
 	fmt.Println("Potential bridges (seams)")
@@ -221,7 +222,7 @@ func printAsciiReport(path string, result analysisOutput) {
 	if len(seamRows) == 0 {
 		seamRows = append(seamRows, []string{"-", "-", "0", "0", "0", "none", "none", "none"})
 	}
-	printTable([]string{"groupId", "seamId", "leftSize", "rightSize", "cutSize", "cutEdges", "leftMembers", "rightMembers"}, seamRows)
+	printTable(tableMaxCol, []string{"groupId", "seamId", "leftSize", "rightSize", "cutSize", "cutEdges", "leftMembers", "rightMembers"}, seamRows)
 }
 
 func joinCutEdges(edges []outputCutEdge) string {
@@ -309,7 +310,41 @@ func seamCutEdges(entries []Entry, left []outputMember, right []outputMember) []
 	return edges
 }
 
-func printTable(headers []string, rows [][]string) {
+func wrapForTable(s string, max int) []string {
+	rawLines := strings.Split(s, "\n")
+	if len(rawLines) == 0 {
+		return []string{""}
+	}
+
+	if max <= 0 {
+		return rawLines
+	}
+
+	wrapped := make([]string, 0, len(rawLines))
+	for _, raw := range rawLines {
+		runes := []rune(raw)
+		if len(runes) == 0 {
+			wrapped = append(wrapped, "")
+			continue
+		}
+
+		for len(runes) > 0 {
+			if len(runes) <= max {
+				wrapped = append(wrapped, string(runes))
+				break
+			}
+			wrapped = append(wrapped, string(runes[:max]))
+			runes = runes[max:]
+		}
+	}
+
+	if len(wrapped) == 0 {
+		return []string{""}
+	}
+	return wrapped
+}
+
+func printTable(maxColWidth int, headers []string, rows [][]string) {
 	widths := make([]int, len(headers))
 	for i, h := range headers {
 		widths[i] = len(h)
@@ -317,8 +352,11 @@ func printTable(headers []string, rows [][]string) {
 
 	for _, row := range rows {
 		for i := 0; i < len(headers) && i < len(row); i++ {
-			if len(row[i]) > widths[i] {
-				widths[i] = len(row[i])
+			wrapped := wrapForTable(row[i], maxColWidth)
+			for _, line := range wrapped {
+				if len(line) > widths[i] {
+					widths[i] = len(line)
+				}
 			}
 		}
 	}
@@ -333,15 +371,30 @@ func printTable(headers []string, rows [][]string) {
 	}
 
 	printRow := func(cols []string) {
-		fmt.Print("|")
-		for i, w := range widths {
+		wrappedCols := make([][]string, len(widths))
+		maxLines := 1
+		for i := range widths {
 			cell := ""
 			if i < len(cols) {
 				cell = cols[i]
 			}
-			fmt.Printf(" %-*s |", w, cell)
+			wrappedCols[i] = wrapForTable(cell, maxColWidth)
+			if len(wrappedCols[i]) > maxLines {
+				maxLines = len(wrappedCols[i])
+			}
 		}
-		fmt.Println()
+
+		for lineIndex := 0; lineIndex < maxLines; lineIndex++ {
+			fmt.Print("|")
+			for i, w := range widths {
+				cellLine := ""
+				if lineIndex < len(wrappedCols[i]) {
+					cellLine = wrappedCols[i][lineIndex]
+				}
+				fmt.Printf(" %-*s |", w, cellLine)
+			}
+			fmt.Println()
+		}
 	}
 
 	separator()
