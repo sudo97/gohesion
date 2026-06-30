@@ -53,10 +53,10 @@ while IFS= read -r -d '' ts_file; do
       echo
     } >> "$REPORT_FILE"
   fi
-done < <(find "$TARGET_DIR" -type f -name '*.ts' -print0)
+done < <(find "$TARGET_DIR" -type f \( -name '*.ts' -o -name '*.tsx' \) -print0)
 
 if [ "$count" -eq 0 ]; then
-  echo "No .ts files found under: $TARGET_DIR" >> "$REPORT_FILE"
+  echo "No .ts/.tsx files found under: $TARGET_DIR" >> "$REPORT_FILE"
 fi
 
-echo "Done. Processed $count .ts files. Report written to: $REPORT_FILE"
+echo "Done. Processed $count .ts/.tsx files. Report written to: $REPORT_FILE"
