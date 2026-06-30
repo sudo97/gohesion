@@ -156,6 +156,31 @@ func TestParseEntriesFromString_ExportedDeclarationsAreIncluded(t *testing.T) {
 	assertDepsByDeclPrefix(t, entries, "const D", "interface I")
 }
 
+func TestParseEntriesFromString_EnumsAreIncluded(t *testing.T) {
+	src := `
+	export enum Status {
+	  Open = 'open',
+	  Closed = 'closed',
+	}
+
+	export const DEFAULT_STATUS = Status.Open;
+	export const isOpen = (value: Status): boolean => value === Status.Open;
+	`
+
+	entries, err := ParseEntriesFromString(src)
+	if err != nil {
+		t.Fatalf("parse failed: %v", err)
+	}
+
+	assertHasDeclPrefix(t, entries, "enum Status")
+	assertHasDeclPrefix(t, entries, "const DEFAULT_STATUS")
+	assertHasDeclPrefix(t, entries, "const isOpen")
+
+	assertDepsByDeclPrefix(t, entries, "enum Status")
+	assertDepsByDeclPrefix(t, entries, "const DEFAULT_STATUS", "enum Status")
+	assertDepsByDeclPrefix(t, entries, "const isOpen", "enum Status")
+}
+
 func TestParseEntriesFromReader_MatchesStringParser(t *testing.T) {
 	src := `
 	type A = string;

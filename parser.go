@@ -127,6 +127,9 @@ func extractTopLevelDeclaration(node *tree_sitter.Node, code []byte, decls *[]de
 	case "interface_declaration":
 		appendNamedDeclaration(node, code, "interface", decls, nextID)
 		return
+	case "enum_declaration":
+		appendNamedDeclaration(node, code, "enum", decls, nextID)
+		return
 	case "function_declaration":
 		appendNamedDeclaration(node, code, "function", decls, nextID)
 		return
