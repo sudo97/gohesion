@@ -147,6 +147,30 @@ func extractClassMembers(classDecl *tree_sitter.Node, code []byte) []classMember
 
 	members := make([]classMember, 0)
 	nextID := 1
+	seenNames := map[string]struct{}{}
+
+	addMember := func(name string, decl string, scope *tree_sitter.Node, line int, col int) {
+		if name == "" {
+			return
+		}
+		if _, exists := seenNames[name]; exists {
+			return
+		}
+		seenNames[name] = struct{}{}
+
+		members = append(members, classMember{
+			id:   nextID,
+			name: name,
+			entry: Entry{
+				Id:   nextID,
+				Decl: decl,
+				Line: line,
+				Col:  col,
+			},
+			scope: scope,
+		})
+		nextID++
+	}
 
 	for i := uint(0); i < body.NamedChildCount(); i++ {
 		n := body.NamedChild(i)
@@ -160,39 +184,19 @@ func extractClassMembers(classDecl *tree_sitter.Node, code []byte) []classMember
 			if name == "" {
 				continue
 			}
-			decl := "method " + name
+
 			if name == "constructor" {
-				decl = "constructor"
-			}
-			members = append(members, classMember{
-				id:   nextID,
-				name: name,
-				entry: Entry{
-					Id:   nextID,
-					Decl: decl,
-					Line: int(n.StartPosition().Row) + 1,
-					Col:  int(n.StartPosition().Column) + 1,
-				},
-				scope: n,
-			})
-			nextID++
-		case "public_field_definition", "field_definition", "property_definition":
-			name := nodeName(n.ChildByFieldName("name"), code)
-			if name == "" {
+				for _, field := range extractConstructorParameterProperties(n, code) {
+					addMember(field.name, "field "+field.name, n, field.line, field.col)
+				}
+				addMember(name, "constructor", n, int(n.StartPosition().Row)+1, int(n.StartPosition().Column)+1)
 				continue
 			}
-			members = append(members, classMember{
-				id:   nextID,
-				name: name,
-				entry: Entry{
-					Id:   nextID,
-					Decl: "field " + name,
-					Line: int(n.StartPosition().Row) + 1,
-					Col:  int(n.StartPosition().Column) + 1,
-				},
-				scope: n,
-			})
-			nextID++
+
+			addMember(name, "method "+name, n, int(n.StartPosition().Row)+1, int(n.StartPosition().Column)+1)
+		case "public_field_definition", "field_definition", "property_definition":
+			name := nodeName(n.ChildByFieldName("name"), code)
+			addMember(name, "field "+name, n, int(n.StartPosition().Row)+1, int(n.StartPosition().Column)+1)
 		}
 	}
 
@@ -211,6 +215,85 @@ func nodeName(n *tree_sitter.Node, code []byte) string {
 		return ""
 	}
 	return name
+}
+
+type parameterPropertyField struct {
+	name string
+	line int
+	col  int
+}
+
+func extractConstructorParameterProperties(method *tree_sitter.Node, code []byte) []parameterPropertyField {
+	if method == nil {
+		return nil
+	}
+
+	name := nodeName(method.ChildByFieldName("name"), code)
+	if name != "constructor" {
+		return nil
+	}
+
+	params := method.ChildByFieldName("parameters")
+	if params == nil {
+		return nil
+	}
+
+	fields := make([]parameterPropertyField, 0)
+	seen := map[string]struct{}{}
+
+	for i := uint(0); i < params.NamedChildCount(); i++ {
+		param := params.NamedChild(i)
+		if param == nil {
+			continue
+		}
+		if !isParameterProperty(param, code) {
+			continue
+		}
+
+		pattern := param.ChildByFieldName("pattern")
+		if pattern == nil {
+			continue
+		}
+
+		names := collectBindingIdentifiers(pattern, code)
+		for _, paramName := range names {
+			if paramName == "" {
+				continue
+			}
+			if _, exists := seen[paramName]; exists {
+				continue
+			}
+			seen[paramName] = struct{}{}
+			fields = append(fields, parameterPropertyField{
+				name: paramName,
+				line: int(pattern.StartPosition().Row) + 1,
+				col:  int(pattern.StartPosition().Column) + 1,
+			})
+		}
+	}
+
+	return fields
+}
+
+func isParameterProperty(param *tree_sitter.Node, code []byte) bool {
+	if param == nil {
+		return false
+	}
+
+	for i := uint(0); i < param.NamedChildCount(); i++ {
+		child := param.NamedChild(i)
+		if child != nil && child.Kind() == "accessibility_modifier" {
+			return true
+		}
+	}
+
+	raw := strings.TrimSpace(param.Utf8Text(code))
+	parts := strings.Fields(raw)
+	if len(parts) > 0 && parts[0] == "readonly" {
+		return true
+	}
+
+	return false
 }
 
 func resolveClassMemberDeps(members []classMember, code []byte, className string) {

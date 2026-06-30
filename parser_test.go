@@ -181,6 +181,29 @@ func TestParseEntriesFromString_EnumsAreIncluded(t *testing.T) {
 	assertDepsByDeclPrefix(t, entries, "const isOpen", "enum Status")
 }
 
+func TestParseEntriesFromString_ConstDestructuringCreatesDistinctEntries(t *testing.T) {
+	src := `
+	const [getTheme, setTheme] = createContext();
+	const useBoth = () => {
+	  getTheme();
+	  setTheme('x');
+	};
+	`
+
+	entries, err := ParseEntriesFromString(src)
+	if err != nil {
+		t.Fatalf("parse failed: %v", err)
+	}
+
+	assertHasDeclPrefix(t, entries, "const getTheme")
+	assertHasDeclPrefix(t, entries, "const setTheme")
+	assertHasDeclPrefix(t, entries, "const useBoth")
+
+	assertDepsByDeclPrefix(t, entries, "const getTheme")
+	assertDepsByDeclPrefix(t, entries, "const setTheme")
+	assertDepsByDeclPrefix(t, entries, "const useBoth", "const getTheme", "const setTheme")
+}
+
 func TestParseEntriesFromReader_MatchesStringParser(t *testing.T) {
 	src := `
 	type A = string;

@@ -149,20 +149,31 @@ func extractTopLevelDeclaration(node *tree_sitter.Node, code []byte, decls *[]de
 			if nameNode == nil {
 				continue
 			}
-			name := strings.TrimSpace(nameNode.Utf8Text(code))
-			if name == "" {
-				continue
+
+			bindingNames := collectBindingIdentifiers(nameNode, code)
+			if len(bindingNames) == 0 {
+				name := strings.TrimSpace(nameNode.Utf8Text(code))
+				if name != "" {
+					bindingNames = []string{name}
+				}
 			}
-			*decls = append(*decls, declaration{
-				id:    *nextID,
-				name:  name,
-				decl:  "const " + name,
-				line:  int(child.StartPosition().Row) + 1,
-				col:   int(child.StartPosition().Column) + 1,
-				scope: child,
-			})
-			*nextID = *nextID + 1
+
+			for _, name := range bindingNames {
+				if name == "" {
+					continue
+				}
+				*decls = append(*decls, declaration{
+					id:    *nextID,
+					name:  name,
+					decl:  "const " + name,
+					line:  int(child.StartPosition().Row) + 1,
+					col:   int(child.StartPosition().Column) + 1,
+					scope: child,
+				})
+				*nextID = *nextID + 1
+			}
 		}
+		return
 		return
 	default:
 		return

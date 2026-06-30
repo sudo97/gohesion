@@ -155,6 +155,35 @@ func TestAnalyzeClassesFromString_StaticMethodCallsStaticMethod(t *testing.T) {
 	assertMemberDepsByDeclPrefix(t, c.Members, "method build", "method normalize")
 }
 
+func TestAnalyzeClassesFromString_ConstructorParameterPropertyCreatesField(t *testing.T) {
+	src := `
+	class ReportService {
+	  constructor(private readonly apiClient: HttpClient) {}
+
+	  run() {
+	    return this.apiClient;
+	  }
+	}
+	`
+
+	classes, err := AnalyzeClassesFromString(src, 2, 2)
+	if err != nil {
+		t.Fatalf("analyze classes failed: %v", err)
+	}
+	if len(classes) != 1 {
+		t.Fatalf("expected 1 class analysis, got %d", len(classes))
+	}
+
+	c := classes[0]
+	assertHasMemberDeclPrefix(t, c.Members, "field apiClient")
+	assertHasMemberDeclPrefix(t, c.Members, "constructor")
+	assertHasMemberDeclPrefix(t, c.Members, "method run")
+
+	assertMemberDepsByDeclPrefix(t, c.Members, "field apiClient")
+	assertMemberDepsByDeclPrefix(t, c.Members, "constructor")
+	assertMemberDepsByDeclPrefix(t, c.Members, "method run", "field apiClient")
+}
+
 func TestAnalyzeClassesFromString_MultipleClasses(t *testing.T) {
 	src := `
 	export class A {
