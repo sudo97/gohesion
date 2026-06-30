@@ -1,4 +1,4 @@
-# go-rough
+# go-rough (g'raph)
 
 Utilities for grouping declarations into dependency-based islands.
 
