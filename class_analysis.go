@@ -306,7 +306,14 @@ func resolveClassMemberDeps(members []classMember, code []byte, className string
 
 	for i := range members {
 		deps := map[int]struct{}{}
-		for _, ref := range collectClassMemberReferences(members[i].scope, code, className) {
+		refs := collectClassMemberReferences(members[i].scope, code, className)
+		if members[i].name == "constructor" {
+			for _, field := range extractConstructorParameterProperties(members[i].scope, code) {
+				refs = append(refs, field.name)
+			}
+		}
+
+		for _, ref := range refs {
 			depID, ok := nameToID[ref]
 			if !ok || depID == members[i].id {
 				continue

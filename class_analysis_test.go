@@ -180,7 +180,7 @@ func TestAnalyzeClassesFromString_ConstructorParameterPropertyCreatesField(t *te
 	assertHasMemberDeclPrefix(t, c.Members, "method run")
 
 	assertMemberDepsByDeclPrefix(t, c.Members, "field apiClient")
-	assertMemberDepsByDeclPrefix(t, c.Members, "constructor")
+	assertMemberDepsByDeclPrefix(t, c.Members, "constructor", "field apiClient")
 	assertMemberDepsByDeclPrefix(t, c.Members, "method run", "field apiClient")
 }
 
