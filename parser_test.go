@@ -127,6 +127,35 @@ func TestParseEntriesFromString_ClassesModuleLevelOnly(t *testing.T) {
 	assertDepsByDeclPrefix(t, entries, "const service", "class Service", "const repo")
 }
 
+func TestParseEntriesFromString_ExportedDeclarationsAreIncluded(t *testing.T) {
+	src := `
+	export const A = 1;
+	const B = A + 1;
+	export const C = () => B;
+	export interface I {
+	  x: string;
+	}
+	export const D = (v: I): I => v;
+	`
+
+	entries, err := ParseEntriesFromString(src)
+	if err != nil {
+		t.Fatalf("parse failed: %v", err)
+	}
+
+	assertHasDeclPrefix(t, entries, "const A")
+	assertHasDeclPrefix(t, entries, "const B")
+	assertHasDeclPrefix(t, entries, "const C")
+	assertHasDeclPrefix(t, entries, "interface I")
+	assertHasDeclPrefix(t, entries, "const D")
+
+	assertDepsByDeclPrefix(t, entries, "const A")
+	assertDepsByDeclPrefix(t, entries, "const B", "const A")
+	assertDepsByDeclPrefix(t, entries, "const C", "const B")
+	assertDepsByDeclPrefix(t, entries, "interface I")
+	assertDepsByDeclPrefix(t, entries, "const D", "interface I")
+}
+
 func TestParseEntriesFromReader_MatchesStringParser(t *testing.T) {
 	src := `
 	type A = string;
