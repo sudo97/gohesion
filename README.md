@@ -1,4 +1,4 @@
-# ts-cohesion
+# go-rough
 
 Utilities for grouping declarations into dependency-based islands.
 
