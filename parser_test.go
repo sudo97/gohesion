@@ -231,6 +231,58 @@ func TestParseEntriesFromString_ConstDestructuringCreatesDistinctEntries(t *test
 	assertDepsByDeclPrefix(t, entries, "const useBoth", "const getTheme", "const setTheme")
 }
 
+func TestParseEntriesFromString_ImportedSymbolsAreNodesForCohesion(t *testing.T) {
+	src := `
+	import type { List, Nil, Cons } from './list';
+
+	export const head = <T>(xs: List<T>): T => {
+	  if ((xs as Nil).Nil) throw new Error('no head');
+	  return (xs as Cons<T>).head;
+	};
+
+	export const append = <T>(xs: List<T>, val: T): List<T> => Cons(val, xs);
+	`
+
+	entries, err := ParseEntriesFromString(src)
+	if err != nil {
+		t.Fatalf("parse failed: %v", err)
+	}
+
+	assertHasDeclPrefix(t, entries, "import List")
+	assertHasDeclPrefix(t, entries, "import Nil")
+	assertHasDeclPrefix(t, entries, "import Cons")
+	assertHasDeclPrefix(t, entries, "const head")
+	assertHasDeclPrefix(t, entries, "const append")
+
+	assertDepsByDeclPrefix(t, entries, "const head", "import List", "import Nil", "import Cons")
+	assertDepsByDeclPrefix(t, entries, "const append", "import List", "import Cons")
+}
+
+func TestParseEntriesFromString_ValueImportsDefaultNamedNamespace(t *testing.T) {
+	src := `
+	import ListDefault, { Cons, Nil as N } from './list';
+	import * as ListNS from './listns';
+
+	const mk = (x: number) => Cons(x, ListDefault.empty());
+	const isNil = (value: unknown) => value instanceof N;
+	const viaNS = () => ListNS.make();
+	`
+
+	entries, err := ParseEntriesFromString(src)
+	if err != nil {
+		t.Fatalf("parse failed: %v", err)
+	}
+
+	assertHasDeclPrefix(t, entries, "import ListDefault")
+	assertHasDeclPrefix(t, entries, "import Cons")
+	assertHasDeclPrefix(t, entries, "import N")
+	assertHasDeclPrefix(t, entries, "import ListNS")
+
+	assertDepsByDeclPrefix(t, entries, "const mk", "import Cons", "import ListDefault")
+	assertDepsByDeclPrefix(t, entries, "const isNil", "import N")
+	assertDepsByDeclPrefix(t, entries, "const viaNS", "import ListNS")
+}
+
 func TestParseEntriesFromReader_MatchesStringParser(t *testing.T) {
 	src := `
 	type A = string;

@@ -123,18 +123,20 @@ func extractTopLevelDeclaration(node *tree_sitter.Node, code []byte, decls *[]de
 		return
 	}
 
-	if node.Kind() == "export_statement" {
+	switch node.Kind() {
+	case "export_statement":
 		extractExportedTopLevelDeclarations(node, code, decls, nextID)
+		return
+	case "import_statement":
+		appendImportDeclarations(node, code, decls, nextID)
+		return
+	case "lexical_declaration":
+		appendConstDeclarations(node, code, decls, nextID)
 		return
 	}
 
 	if declPrefix, ok := namedDeclarationPrefix(node.Kind()); ok {
 		appendNamedDeclaration(node, code, declPrefix, decls, nextID)
-		return
-	}
-
-	if node.Kind() == "lexical_declaration" {
-		appendConstDeclarations(node, code, decls, nextID)
 	}
 }
 
@@ -159,6 +161,103 @@ func namedDeclarationPrefix(kind string) (string, bool) {
 	default:
 		return "", false
 	}
+}
+
+func appendImportDeclarations(node *tree_sitter.Node, code []byte, decls *[]declaration, nextID *int) {
+	if node == nil || node.Kind() != "import_statement" {
+		return
+	}
+
+	importClause := childByKindOrField(node, "clause", "import_clause")
+	if importClause == nil {
+		return
+	}
+
+	appendDefaultImportDeclaration(importClause, code, decls, nextID)
+	appendNamespaceImportDeclaration(importClause, code, decls, nextID)
+	appendNamedImportDeclarations(importClause, code, decls, nextID)
+}
+
+func appendDefaultImportDeclaration(importClause *tree_sitter.Node, code []byte, decls *[]declaration, nextID *int) {
+	for i := uint(0); i < importClause.NamedChildCount(); i++ {
+		child := importClause.NamedChild(i)
+		if child == nil || child.Kind() != "identifier" {
+			continue
+		}
+		appendImportDeclarationForName(nodeName(child, code), child, decls, nextID)
+		return
+	}
+}
+
+func appendNamespaceImportDeclaration(importClause *tree_sitter.Node, code []byte, decls *[]declaration, nextID *int) {
+	ns := childByKindOrField(importClause, "namespace_import", "namespace_import")
+	if ns == nil {
+		return
+	}
+
+	for i := uint(0); i < ns.NamedChildCount(); i++ {
+		child := ns.NamedChild(i)
+		if child == nil || child.Kind() != "identifier" {
+			continue
+		}
+		appendImportDeclarationForName(nodeName(child, code), child, decls, nextID)
+		return
+	}
+}
+
+func appendNamedImportDeclarations(importClause *tree_sitter.Node, code []byte, decls *[]declaration, nextID *int) {
+	namedImports := childByKindOrField(importClause, "named_imports", "named_imports")
+	if namedImports == nil {
+		return
+	}
+
+	for i := uint(0); i < namedImports.NamedChildCount(); i++ {
+		spec := namedImports.NamedChild(i)
+		if spec == nil || spec.Kind() != "import_specifier" {
+			continue
+		}
+
+		alias := nodeName(spec.ChildByFieldName("alias"), code)
+		if alias != "" {
+			appendImportDeclarationForName(alias, spec, decls, nextID)
+			continue
+		}
+
+		name := nodeName(spec.ChildByFieldName("name"), code)
+		appendImportDeclarationForName(name, spec, decls, nextID)
+	}
+}
+
+func appendImportDeclarationForName(name string, scope *tree_sitter.Node, decls *[]declaration, nextID *int) {
+	if name == "" {
+		return
+	}
+
+	*decls = append(*decls, declaration{
+		id:    *nextID,
+		name:  name,
+		decl:  "import " + name,
+		line:  int(scope.StartPosition().Row) + 1,
+		col:   int(scope.StartPosition().Column) + 1,
+		scope: scope,
+	})
+	*nextID = *nextID + 1
+}
+
+func childByKindOrField(node *tree_sitter.Node, fieldName string, kind string) *tree_sitter.Node {
+	if node == nil {
+		return nil
+	}
+	if byField := node.ChildByFieldName(fieldName); byField != nil {
+		return byField
+	}
+	for i := uint(0); i < node.NamedChildCount(); i++ {
+		child := node.NamedChild(i)
+		if child != nil && child.Kind() == kind {
+			return child
+		}
+	}
+	return nil
 }
 
 func appendConstDeclarations(node *tree_sitter.Node, code []byte, decls *[]declaration, nextID *int) {
