@@ -310,9 +310,91 @@ func TestParseEntriesFromString_TSXComponentRendersAnother_ComponentCohesion(t *
 	}
 }
 
+func TestParseEntriesFromString_SideEffectImportDoesNotCreateDeclarationNode(t *testing.T) {
+	src := `
+	import './polyfill';
+	const run = () => 1;
+	`
+
+	entries, err := ParseEntries(src)
+	if err != nil {
+		t.Fatalf("parse failed: %v", err)
+	}
+
+	assertHasDeclPrefix(t, entries, "const run")
+	assertNoDeclPrefix(t, entries, "import ")
+}
+
+func TestParseEntriesFromString_LetIsIgnoredByConstExtractor(t *testing.T) {
+	src := `
+	let A = 1;
+	const B = A + 1;
+	`
+
+	entries, err := ParseEntries(src)
+	if err != nil {
+		t.Fatalf("parse failed: %v", err)
+	}
+
+	assertNoDeclPrefix(t, entries, "let A")
+	assertHasDeclPrefix(t, entries, "const B")
+	assertDepsByDeclPrefix(t, entries, "const B")
+}
+
+func TestParseEntriesFromString_OptionalAndRestParamsAreLocalBindings(t *testing.T) {
+	src := `
+	const external = 10;
+	const sum = (x?: number, ...rest: number[]) => {
+	  const local = x ?? 0;
+	  return external + local + rest.length;
+	};
+	`
+
+	entries, err := ParseEntries(src)
+	if err != nil {
+		t.Fatalf("parse failed: %v", err)
+	}
+
+	assertHasDeclPrefix(t, entries, "const external")
+	assertHasDeclPrefix(t, entries, "const sum")
+	assertDepsByDeclPrefix(t, entries, "const sum", "const external")
+}
+
+func TestParseEntriesFromString_ClassReadonlyParameterShadowsModuleName(t *testing.T) {
+	src := `
+	const token = 'module';
+
+	class Holder {
+	  constructor(readonly token: string) {}
+
+	  use() {
+	    return this.token;
+	  }
+	}
+	`
+
+	entries, err := ParseEntries(src)
+	if err != nil {
+		t.Fatalf("parse failed: %v", err)
+	}
+
+	assertHasDeclPrefix(t, entries, "const token")
+	assertHasDeclPrefix(t, entries, "class Holder")
+	assertDepsByDeclPrefix(t, entries, "class Holder")
+}
+
 func assertHasDeclPrefix(t *testing.T, entries []core.Entry, prefix string) {
 	t.Helper()
 	_ = findEntryByDeclPrefix(t, entries, prefix)
+}
+
+func assertNoDeclPrefix(t *testing.T, entries []core.Entry, prefix string) {
+	t.Helper()
+	for _, e := range entries {
+		if strings.HasPrefix(e.Decl, prefix) {
+			t.Fatalf("did not expect declaration with prefix %q; found %q in %#v", prefix, e.Decl, entries)
+		}
+	}
 }
 
 func assertDepsByDeclPrefix(t *testing.T, entries []core.Entry, fromPrefix string, depPrefixes ...string) {

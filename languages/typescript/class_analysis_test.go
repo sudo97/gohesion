@@ -1,8 +1,11 @@
 package typescript
 
 import (
+	"errors"
+	"io"
 	"reflect"
 	"sort"
+	"strings"
 	"testing"
 
 	"ts-cohesion/core"
@@ -221,6 +224,113 @@ func TestAnalyzeClassesFromString_MultipleClasses(t *testing.T) {
 	assertMemberDepsByDeclPrefix(t, b.Members, "method beta", "method alpha")
 }
 
+func TestAnalyzeClassesFromReader_NilReaderReturnsError(t *testing.T) {
+	classes, err := AnalyzeClassesFromReader(nil, 2, 2)
+	if err == nil {
+		t.Fatalf("expected error for nil reader")
+	}
+	if !strings.Contains(err.Error(), "reader is nil") {
+		t.Fatalf("unexpected error: %v", err)
+	}
+	if classes != nil {
+		t.Fatalf("expected nil classes on error, got %#v", classes)
+	}
+}
+
+func TestAnalyzeClassesFromReader_PropagatesReadError(t *testing.T) {
+	wantErr := errors.New("boom")
+	_, err := AnalyzeClassesFromReader(failingReader{err: wantErr}, 2, 2)
+	if !errors.Is(err, wantErr) {
+		t.Fatalf("expected read error to propagate, got %v", err)
+	}
+}
+
+func TestAnalyzeClassesFromReader_Success(t *testing.T) {
+	src := "class C { m() {} }"
+	classes, err := AnalyzeClassesFromReader(strings.NewReader(src), 2, 2)
+	if err != nil {
+		t.Fatalf("analyze classes from reader failed: %v", err)
+	}
+	if len(classes) != 1 {
+		t.Fatalf("expected 1 class analysis, got %d", len(classes))
+	}
+	if classes[0].ClassName != "C" {
+		t.Fatalf("expected class name C, got %q", classes[0].ClassName)
+	}
+}
+
+func TestAnalyzeClassesFromString_ReadonlyParameterPropertyCreatesField(t *testing.T) {
+	src := `
+	class TokenHolder {
+	  constructor(readonly token: string) {}
+	  use() {
+	    return this.token;
+	  }
+	}
+	`
+
+	classes, err := AnalyzeClassesFromString(src, 2, 2)
+	if err != nil {
+		t.Fatalf("analyze classes failed: %v", err)
+	}
+	if len(classes) != 1 {
+		t.Fatalf("expected 1 class analysis, got %d", len(classes))
+	}
+
+	c := classes[0]
+	assertHasMemberDeclPrefix(t, c.Members, "field token")
+	assertHasMemberDeclPrefix(t, c.Members, "constructor")
+	assertHasMemberDeclPrefix(t, c.Members, "method use")
+
+	assertMemberDepsByDeclPrefix(t, c.Members, "field token")
+	assertMemberDepsByDeclPrefix(t, c.Members, "constructor", "field token")
+	assertMemberDepsByDeclPrefix(t, c.Members, "method use", "field token")
+}
+
+func TestAnalyzeClassesFromString_OptionalMemberExpressionCreatesDependency(t *testing.T) {
+	src := `
+	class OptionalCallSite {
+	  render() {}
+	  run() {
+	    this?.render();
+	  }
+	}
+	`
+
+	classes, err := AnalyzeClassesFromString(src, 2, 2)
+	if err != nil {
+		t.Fatalf("analyze classes failed: %v", err)
+	}
+	if len(classes) != 1 {
+		t.Fatalf("expected 1 class analysis, got %d", len(classes))
+	}
+
+	assertMemberDepsByDeclPrefix(t, classes[0].Members, "method run", "method render")
+}
+
+func TestAnalyzeClassesFromString_AnonymousDefaultClassIsIgnored(t *testing.T) {
+	src := `
+	export default class {
+	  x() {}
+	}
+
+	class Named {
+	  y() {}
+	}
+	`
+
+	classes, err := AnalyzeClassesFromString(src, 2, 2)
+	if err != nil {
+		t.Fatalf("analyze classes failed: %v", err)
+	}
+	if len(classes) != 1 {
+		t.Fatalf("expected only named classes to be analyzed, got %d", len(classes))
+	}
+	if classes[0].ClassName != "Named" {
+		t.Fatalf("expected class Named, got %q", classes[0].ClassName)
+	}
+}
+
 func assertHasMemberDeclPrefix(t *testing.T, members []core.Entry, prefix string) {
 	t.Helper()
 	_ = findMemberByDeclPrefix(t, members, prefix)
@@ -327,4 +437,15 @@ func findClassByName(t *testing.T, classes []ClassAnalysis, name string) ClassAn
 	}
 	t.Fatalf("class %q not found in %#v", name, classes)
 	return ClassAnalysis{}
+}
+
+type failingReader struct {
+	err error
+}
+
+func (r failingReader) Read(_ []byte) (int, error) {
+	if r.err == nil {
+		return 0, io.EOF
+	}
+	return 0, r.err
 }
