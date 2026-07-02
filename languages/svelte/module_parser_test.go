@@ -1,7 +1,6 @@
 package svelte
 
 import (
-	"strings"
 	"testing"
 
 	"ts-cohesion/core"
@@ -184,13 +183,14 @@ func TestParseEntries_IncohesiveComponent_HasThreeIslands(t *testing.T) {
 		t.Fatalf("expected 3 islands for incohesive component, got %d", len(islands))
 	}
 
-	assertSameIslandByDeclPrefix(t, entries, islands, "const search", "function runSearch")
-	assertSameIslandByDeclPrefix(t, entries, islands, "const clock", "function isoNow")
-	assertSameIslandByDeclPrefix(t, entries, islands, "const pricing", "const gross")
+	islandsAssert := newIslandAssertions(t, entries, islands)
+	islandsAssert.same("const search", "function runSearch")
+	islandsAssert.same("const clock", "function isoNow")
+	islandsAssert.same("const pricing", "const gross")
 
-	assertDifferentIslandsByDeclPrefix(t, entries, islands, "const search", "const clock")
-	assertDifferentIslandsByDeclPrefix(t, entries, islands, "const search", "const pricing")
-	assertDifferentIslandsByDeclPrefix(t, entries, islands, "const clock", "const pricing")
+	islandsAssert.different("const search", "const clock")
+	islandsAssert.different("const search", "const pricing")
+	islandsAssert.different("const clock", "const pricing")
 }
 
 func TestParseEntries_PropsDestructuring_DoesNotCreateDependencyBetweenProps(t *testing.T) {
@@ -306,34 +306,22 @@ func TestParseEntries_IfConditionConnectsToRenderedChildElement(t *testing.T) {
 
 func TestParseEntries_OnMountConnectsToCallbackDependencies(t *testing.T) {
 	src := `
-	<script lang="ts">
-	  import { onMount } from 'svelte';
-	  const value = 1;
-	  const load = () => value + 1;
+		<script lang="ts">
+		  import { onMount } from 'svelte';
+		  const value = 1;
+		  const load = () => value + 1;
 
-	  onMount(() => {
-	    load();
-	  });
-	</script>
-	`
+		  onMount(() => {
+		    load();
+		  });
+		</script>
+		`
 
-	entries, err := ParseEntries(src)
-	if err != nil {
-		t.Fatalf("parse failed: %v", err)
-	}
-
-	assertHasDeclPrefix(t, entries, "import onMount")
-	assertHasDeclPrefix(t, entries, "const value")
-	assertHasDeclPrefix(t, entries, "const load")
-	assertHasDeclPrefix(t, entries, "hook onMount")
-
-	assertEntryDependsOnDeclPrefix(t, entries, "hook onMount", "import onMount")
-	assertEntryDependsOnDeclPrefix(t, entries, "hook onMount", "const load")
-
-	islands := core.GroupIslands(entries)
-	if len(islands) != 1 {
-		t.Fatalf("expected 1 island when onMount callback uses module symbols, got %d", len(islands))
-	}
+	assertHookConnectivity(t, src, hookConnectivityExpectation{
+		hookDecl:      "hook onMount",
+		requiredDecls: []string{"import onMount", "const value", "const load", "hook onMount"},
+		requiredDeps:  []string{"import onMount", "const load"},
+	})
 }
 
 func TestParseEntries_AllowlistedLifecycleHooks_CanUseNamedCallback(t *testing.T) {
@@ -428,32 +416,21 @@ func TestParseEntries_NonAllowlistedCallbacksDoNotProduceHookEntries(t *testing.
 
 func TestParseEntries_EffectRuneConnectsToCallbackDependencies(t *testing.T) {
 	src := `
-	<script lang="ts">
-	  let x = $state(1);
-	  let y = $state(2);
+		<script lang="ts">
+		  let x = $state(1);
+		  let y = $state(2);
 
-	  $effect(() => {
-	    console.llg(x + y);
-	  });
-	</script>
-	`
+		  $effect(() => {
+		    console.llg(x + y);
+		  });
+		</script>
+		`
 
-	entries, err := ParseEntries(src)
-	if err != nil {
-		t.Fatalf("parse failed: %v", err)
-	}
-
-	assertHasDeclPrefix(t, entries, "let x")
-	assertHasDeclPrefix(t, entries, "let y")
-	assertHasDeclPrefix(t, entries, "hook $effect")
-
-	assertEntryDependsOnDeclPrefix(t, entries, "hook $effect", "let x")
-	assertEntryDependsOnDeclPrefix(t, entries, "hook $effect", "let y")
-
-	islands := core.GroupIslands(entries)
-	if len(islands) != 1 {
-		t.Fatalf("expected 1 island when $effect callback uses module symbols, got %d", len(islands))
-	}
+	assertHookConnectivity(t, src, hookConnectivityExpectation{
+		hookDecl:      "hook $effect",
+		requiredDecls: []string{"let x", "let y", "hook $effect"},
+		requiredDeps:  []string{"let x", "let y"},
+	})
 }
 
 func TestParseEntries_ShortPropSyntaxConnectsAllShorthandPropsToRenderedElement(t *testing.T) {
@@ -484,39 +461,7 @@ func TestParseEntries_ShortPropSyntaxConnectsAllShorthandPropsToRenderedElement(
 }
 
 func TestParseEntries_JobListComponent_StaysConnectedAsSingleIsland(t *testing.T) {
-	src := `
-	<script lang="ts">
-	  import { Row } from 'library';
-	    import clock from 'clock';
-	    import Badge from './Badge.svelte';
-	    import jobStore from './jobs';
-	    
-	    function describeJob(item: { title?: string; startedAt?: number }) {
-	      if (clock.running && item.startedAt) {
-	        return clock.since(item.startedAt) + ' ' + item.title;
-	      }
-	      return item.title ?? '';
-	    }
-	    
-	    function cancelJob(item: { id?: string }) {
-	      jobStore.delete(item.id);
-	    }
-	    </script>
-	    
-	    {#each $jobStore as entry (entry.id)}
-	    {@const job = entry.job}
-	    {@const label = describeJob(job)}
-	    <Row onCancel={() => cancelJob(job)}>
-	      {#if job.urgent}
-	        <Badge input={label} />
-	      {:else}
-	        {label}
-	      {/if}
-	    </Row>
-	    {/each}
-	`
-
-	entries, err := ParseEntries(src)
+	entries, err := ParseEntries(jobListComponentFixture())
 	if err != nil {
 		t.Fatalf("parse failed: %v", err)
 	}
@@ -525,139 +470,4 @@ func TestParseEntries_JobListComponent_StaysConnectedAsSingleIsland(t *testing.T
 	if len(islands) != 1 {
 		t.Fatalf("expected 1 island for job list component, got %d", len(islands))
 	}
-}
-
-func assertHasDeclPrefix(t *testing.T, entries []core.Entry, prefix string) {
-	t.Helper()
-	_ = findEntryByDeclPrefix(t, entries, prefix)
-}
-
-func assertNoDeclPrefix(t *testing.T, entries []core.Entry, prefix string) {
-	t.Helper()
-	for _, entry := range entries {
-		if matchesDeclPrefix(entry.Decl, prefix) {
-			t.Fatalf("did not expect declaration with prefix %q; entries: %#v", prefix, entries)
-		}
-	}
-}
-
-func findEntryByDeclPrefix(t *testing.T, entries []core.Entry, prefix string) core.Entry {
-	t.Helper()
-	matches := make([]core.Entry, 0, 1)
-	for _, e := range entries {
-		if matchesDeclPrefix(e.Decl, prefix) {
-			matches = append(matches, e)
-		}
-	}
-
-	if len(matches) == 0 {
-		t.Fatalf("no declaration found with prefix %q; entries: %#v", prefix, entries)
-	}
-	if len(matches) > 1 {
-		t.Fatalf("ambiguous declaration prefix %q; matches: %#v", prefix, matches)
-	}
-	return matches[0]
-}
-
-func matchesDeclPrefix(decl string, prefix string) bool {
-	if !strings.HasPrefix(decl, prefix) {
-		return false
-	}
-	if len(decl) == len(prefix) {
-		return true
-	}
-	next := decl[len(prefix)]
-	return !(next == '_' || (next >= 'a' && next <= 'z') || (next >= 'A' && next <= 'Z') || (next >= '0' && next <= '9'))
-}
-
-func assertTemplateDependsOnDeclPrefix(t *testing.T, entries []core.Entry, targetPrefix string) {
-	t.Helper()
-	if !hasTemplateDepOnDeclPrefix(t, entries, targetPrefix) {
-		t.Fatalf("expected at least one template node to depend on %q; entries: %#v", targetPrefix, entries)
-	}
-}
-
-func assertTemplateDoesNotDependOnDeclPrefix(t *testing.T, entries []core.Entry, targetPrefix string) {
-	t.Helper()
-	if hasTemplateDepOnDeclPrefix(t, entries, targetPrefix) {
-		t.Fatalf("expected template nodes not to depend on %q; entries: %#v", targetPrefix, entries)
-	}
-}
-
-func hasTemplateDepOnDeclPrefix(t *testing.T, entries []core.Entry, targetPrefix string) bool {
-	t.Helper()
-	target := findEntryByDeclPrefix(t, entries, targetPrefix)
-	for _, e := range entries {
-		if !strings.HasPrefix(e.Decl, "template ") {
-			continue
-		}
-		for _, depID := range e.Deps {
-			if depID == target.Id {
-				return true
-			}
-		}
-	}
-	return false
-}
-
-func assertEntryDependsOnDeclPrefix(t *testing.T, entries []core.Entry, fromPrefix string, toPrefix string) {
-	t.Helper()
-	from := findEntryByDeclPrefix(t, entries, fromPrefix)
-	to := findEntryByDeclPrefix(t, entries, toPrefix)
-	for _, depID := range from.Deps {
-		if depID == to.Id {
-			return
-		}
-	}
-	t.Fatalf("expected %q to depend on %q; from entry: %#v", fromPrefix, toPrefix, from)
-}
-
-func assertEntryDoesNotDependOnDeclPrefix(t *testing.T, entries []core.Entry, fromPrefix string, toPrefix string) {
-	t.Helper()
-	from := findEntryByDeclPrefix(t, entries, fromPrefix)
-	to := findEntryByDeclPrefix(t, entries, toPrefix)
-	for _, depID := range from.Deps {
-		if depID == to.Id {
-			t.Fatalf("expected %q not to depend on %q; from entry: %#v", fromPrefix, toPrefix, from)
-		}
-	}
-}
-
-func assertSameIslandByDeclPrefix(t *testing.T, entries []core.Entry, islands core.Islands, leftPrefix string, rightPrefix string) {
-	t.Helper()
-	left := findEntryByDeclPrefix(t, entries, leftPrefix)
-	right := findEntryByDeclPrefix(t, entries, rightPrefix)
-	leftIsland := islandIndexForEntryID(islands, left.Id)
-	rightIsland := islandIndexForEntryID(islands, right.Id)
-	if leftIsland < 0 || rightIsland < 0 {
-		t.Fatalf("failed to locate islands for %q or %q", leftPrefix, rightPrefix)
-	}
-	if leftIsland != rightIsland {
-		t.Fatalf("expected %q and %q to be in same island, got %d and %d", leftPrefix, rightPrefix, leftIsland, rightIsland)
-	}
-}
-
-func assertDifferentIslandsByDeclPrefix(t *testing.T, entries []core.Entry, islands core.Islands, leftPrefix string, rightPrefix string) {
-	t.Helper()
-	left := findEntryByDeclPrefix(t, entries, leftPrefix)
-	right := findEntryByDeclPrefix(t, entries, rightPrefix)
-	leftIsland := islandIndexForEntryID(islands, left.Id)
-	rightIsland := islandIndexForEntryID(islands, right.Id)
-	if leftIsland < 0 || rightIsland < 0 {
-		t.Fatalf("failed to locate islands for %q or %q", leftPrefix, rightPrefix)
-	}
-	if leftIsland == rightIsland {
-		t.Fatalf("expected %q and %q to be in different islands, both in %d", leftPrefix, rightPrefix, leftIsland)
-	}
-}
-
-func islandIndexForEntryID(islands core.Islands, id int) int {
-	for i, island := range islands {
-		for _, entry := range island {
-			if entry.Id == id {
-				return i
-			}
-		}
-	}
-	return -1
 }
