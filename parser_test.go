@@ -14,7 +14,7 @@ func TestParseEntriesFromString_TypeDefinitions(t *testing.T) {
 	type C = B | string;
 	`
 
-	entries, err := ParseEntriesFromString(src)
+	entries, err := ParseEntries(src)
 	if err != nil {
 		t.Fatalf("parse failed: %v", err)
 	}
@@ -46,7 +46,7 @@ func TestParseEntriesFromString_Functions(t *testing.T) {
 	}
 	`
 
-	entries, err := ParseEntriesFromString(src)
+	entries, err := ParseEntries(src)
 	if err != nil {
 		t.Fatalf("parse failed: %v", err)
 	}
@@ -69,7 +69,7 @@ func TestParseEntriesFromString_Consts(t *testing.T) {
 	const ACTUAL = LIMIT + BASE;
 	`
 
-	entries, err := ParseEntriesFromString(src)
+	entries, err := ParseEntries(src)
 	if err != nil {
 		t.Fatalf("parse failed: %v", err)
 	}
@@ -98,7 +98,7 @@ func TestParseEntriesFromString_KeyofTypeofParam_DoesNotHideModuleReference(t *t
 	}
 	`
 
-	entries, err := ParseEntriesFromString(src)
+	entries, err := ParseEntries(src)
 	if err != nil {
 		t.Fatalf("parse failed: %v", err)
 	}
@@ -131,7 +131,7 @@ func TestParseEntriesFromString_ClassesModuleLevelOnly(t *testing.T) {
 	const service = new Service(repo);
 	`
 
-	entries, err := ParseEntriesFromString(src)
+	entries, err := ParseEntries(src)
 	if err != nil {
 		t.Fatalf("parse failed: %v", err)
 	}
@@ -165,7 +165,7 @@ func TestParseEntriesFromString_ExportedDeclarationsAreIncluded(t *testing.T) {
 	export const D = (v: I): I => v;
 	`
 
-	entries, err := ParseEntriesFromString(src)
+	entries, err := ParseEntries(src)
 	if err != nil {
 		t.Fatalf("parse failed: %v", err)
 	}
@@ -194,7 +194,7 @@ func TestParseEntriesFromString_EnumsAreIncluded(t *testing.T) {
 	export const isOpen = (value: Status): boolean => value === Status.Open;
 	`
 
-	entries, err := ParseEntriesFromString(src)
+	entries, err := ParseEntries(src)
 	if err != nil {
 		t.Fatalf("parse failed: %v", err)
 	}
@@ -217,7 +217,7 @@ func TestParseEntriesFromString_ConstDestructuringCreatesDistinctEntries(t *test
 	};
 	`
 
-	entries, err := ParseEntriesFromString(src)
+	entries, err := ParseEntries(src)
 	if err != nil {
 		t.Fatalf("parse failed: %v", err)
 	}
@@ -243,7 +243,7 @@ func TestParseEntriesFromString_ImportedSymbolsAreNodesForCohesion(t *testing.T)
 	export const append = <T>(xs: List<T>, val: T): List<T> => Cons(val, xs);
 	`
 
-	entries, err := ParseEntriesFromString(src)
+	entries, err := ParseEntries(src)
 	if err != nil {
 		t.Fatalf("parse failed: %v", err)
 	}
@@ -268,7 +268,7 @@ func TestParseEntriesFromString_ValueImportsDefaultNamedNamespace(t *testing.T) 
 	const viaNS = () => ListNS.make();
 	`
 
-	entries, err := ParseEntriesFromString(src)
+	entries, err := ParseEntries(src)
 	if err != nil {
 		t.Fatalf("parse failed: %v", err)
 	}
@@ -289,7 +289,7 @@ func TestParseEntriesFromString_TSXComponentRendersAnother_ComponentCohesion(t *
 	const Parent = () => <div><Child /></div>;
 	`
 
-	entries, err := ParseEntriesFromString(src)
+	entries, err := ParseEntries(src)
 	if err != nil {
 		t.Fatalf("parse failed: %v", err)
 	}

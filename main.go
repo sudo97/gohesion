@@ -157,7 +157,7 @@ func analyzeFile(path string, maxCut int, minCluster int) (analysisOutput, error
 	}
 
 	src := string(data)
-	entries, err := ParseEntriesFromString(src)
+	entries, err := ParseEntries(src)
 	if err != nil {
 		return analysisOutput{}, fmt.Errorf("error parsing module entries: %w", err)
 	}

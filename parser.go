@@ -19,7 +19,7 @@ type declaration struct {
 	deps  []int
 }
 
-func ParseEntriesFromString(src string) ([]Entry, error) {
+func ParseEntries(src string) ([]Entry, error) {
 	code := []byte(src)
 
 	parser := tree_sitter.NewParser()
