@@ -314,7 +314,7 @@ func appendParameterPropertyFields(fields *[]parameterPropertyField, seen map[st
 		return
 	}
 
-	for _, paramName := range collectBindingIdentifiers(pattern, code) {
+	for _, paramName := range collectBindingIdentifiers(pattern, pattern.Walk(), code) {
 		if paramName == "" {
 			continue
 		}
@@ -416,7 +416,7 @@ func collectClassMemberReferences(root *tree_sitter.Node, code []byte, className
 	seen := map[string]struct{}{}
 	refs := make([]string, 0)
 
-	walkNamedNodes(root, func(n *tree_sitter.Node) {
+	walkNamedNodes(root, root.Walk(), func(n *tree_sitter.Node) {
 		name, ok := referencedClassMemberName(n, code, className)
 		if !ok {
 			return

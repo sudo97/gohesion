@@ -40,18 +40,19 @@ func ParseEntries(src string) ([]Entry, error) {
 		return nil, fmt.Errorf("parsed tree has no root")
 	}
 
-	decls := extractModuleDeclarations(root, code)
-	resolveDeclarationDeps(decls, code)
+	cursor := root.Walk()
+	decls := extractModuleDeclarations(root, cursor, code)
+	resolveDeclarationDeps(decls, cursor, code)
 	return declarationsToEntries(decls), nil
 }
 
-func resolveDeclarationDeps(decls []declaration, code []byte) {
+func resolveDeclarationDeps(decls []declaration, cursor *tree_sitter.TreeCursor, code []byte) {
 	nameToID := declarationNameIndex(decls)
 	for i := range decls {
 		deps := map[int]struct{}{}
-		localBindings := collectLocalBindings(decls[i].scope, code)
+		localBindings := collectLocalBindings(decls[i].scope, cursor, code)
 
-		for _, identifier := range collectIdentifierNames(decls[i].scope, code) {
+		for _, identifier := range collectIdentifierNames(decls[i].scope, cursor, code) {
 			if _, isLocal := localBindings[identifier]; isLocal {
 				continue
 			}
@@ -93,11 +94,9 @@ func declarationsToEntries(decls []declaration) []Entry {
 	return entries
 }
 
-func extractModuleDeclarations(root *tree_sitter.Node, code []byte) []declaration {
+func extractModuleDeclarations(root *tree_sitter.Node, cursor *tree_sitter.TreeCursor, code []byte) []declaration {
 	decls := make([]declaration, 0)
 	nextID := 1
-
-	cursor := root.Walk()
 
 	for _, ch := range root.NamedChildren(cursor) {
 		extractTopLevelDeclaration(&ch, cursor, code, &decls, &nextID)
@@ -256,7 +255,7 @@ func appendConstDeclarations(node *tree_sitter.Node, cursor *tree_sitter.TreeCur
 		if declarator.Kind() != "variable_declarator" {
 			continue
 		}
-		appendConstDeclaratorDeclarations(&declarator, code, decls, nextID)
+		appendConstDeclaratorDeclarations(&declarator, cursor, code, decls, nextID)
 	}
 }
 
@@ -267,13 +266,13 @@ func isConstLexicalDeclaration(node *tree_sitter.Node, code []byte) bool {
 	return strings.HasPrefix(strings.TrimSpace(node.Utf8Text(code)), "const")
 }
 
-func appendConstDeclaratorDeclarations(declarator *tree_sitter.Node, code []byte, decls *[]declaration, nextID *int) {
+func appendConstDeclaratorDeclarations(declarator *tree_sitter.Node, cursor *tree_sitter.TreeCursor, code []byte, decls *[]declaration, nextID *int) {
 	nameNode := declarator.ChildByFieldName("name")
 	if nameNode == nil {
 		return
 	}
 
-	for _, name := range extractDeclaratorBindingNames(nameNode, code) {
+	for _, name := range extractDeclaratorBindingNames(nameNode, cursor, code) {
 		if name == "" {
 			continue
 		}
@@ -290,8 +289,8 @@ func appendConstDeclaratorDeclarations(declarator *tree_sitter.Node, code []byte
 	}
 }
 
-func extractDeclaratorBindingNames(nameNode *tree_sitter.Node, code []byte) []string {
-	bindingNames := collectBindingIdentifiers(nameNode, code)
+func extractDeclaratorBindingNames(nameNode *tree_sitter.Node, cursor *tree_sitter.TreeCursor, code []byte) []string {
+	bindingNames := collectBindingIdentifiers(nameNode, cursor, code)
 	if len(bindingNames) > 0 {
 		return bindingNames
 	}
@@ -326,19 +325,19 @@ func appendNamedDeclaration(node *tree_sitter.Node, code []byte, declPrefix stri
 	*nextID = *nextID + 1
 }
 
-func collectIdentifierNames(root *tree_sitter.Node, code []byte) []string {
-	return collectNamesByKind(root, code, func(kind string) bool {
+func collectIdentifierNames(root *tree_sitter.Node, cursor *tree_sitter.TreeCursor, code []byte) []string {
+	return collectNamesByKind(root, cursor, code, func(kind string) bool {
 		return kind == "identifier" || kind == "type_identifier"
 	})
 }
 
-func collectBindingIdentifiers(root *tree_sitter.Node, code []byte) []string {
-	return collectNamesByKind(root, code, func(kind string) bool {
+func collectBindingIdentifiers(root *tree_sitter.Node, cursor *tree_sitter.TreeCursor, code []byte) []string {
+	return collectNamesByKind(root, cursor, code, func(kind string) bool {
 		return kind == "identifier"
 	})
 }
 
-func collectNamesByKind(root *tree_sitter.Node, code []byte, includeKind func(string) bool) []string {
+func collectNamesByKind(root *tree_sitter.Node, cursor *tree_sitter.TreeCursor, code []byte, includeKind func(string) bool) []string {
 	if root == nil {
 		return nil
 	}
@@ -346,7 +345,7 @@ func collectNamesByKind(root *tree_sitter.Node, code []byte, includeKind func(st
 	seen := map[string]struct{}{}
 	out := []string{}
 
-	walkNamedNodes(root, func(n *tree_sitter.Node) {
+	walkNamedNodes(root, cursor, func(n *tree_sitter.Node) {
 		if !includeKind(n.Kind()) {
 			return
 		}
@@ -366,19 +365,19 @@ func collectNamesByKind(root *tree_sitter.Node, code []byte, includeKind func(st
 	return out
 }
 
-func collectLocalBindings(root *tree_sitter.Node, code []byte) map[string]struct{} {
+func collectLocalBindings(root *tree_sitter.Node, cursor *tree_sitter.TreeCursor, code []byte) map[string]struct{} {
 	locals := map[string]struct{}{}
 	if root == nil {
 		return locals
 	}
 
-	walkNamedNodes(root, func(n *tree_sitter.Node) {
+	walkNamedNodes(root, cursor, func(n *tree_sitter.Node) {
 		switch n.Kind() {
 		case "variable_declarator":
-			addBindingNames(locals, n.ChildByFieldName("name"), code)
+			addBindingNames(locals, n.ChildByFieldName("name"), cursor, code)
 		default:
 			if isFunctionLikeNode(n.Kind()) {
-				addFunctionParameterBindingNames(locals, n, code)
+				addFunctionParameterBindingNames(locals, n, cursor, code)
 			}
 		}
 	})
@@ -386,48 +385,41 @@ func collectLocalBindings(root *tree_sitter.Node, code []byte) map[string]struct
 	return locals
 }
 
-func addFunctionParameterBindingNames(dst map[string]struct{}, fn *tree_sitter.Node, code []byte) {
+func addFunctionParameterBindingNames(dst map[string]struct{}, fn *tree_sitter.Node, cursor *tree_sitter.TreeCursor, code []byte) {
 	if fn == nil {
 		return
 	}
 
 	if params := fn.ChildByFieldName("parameters"); params != nil {
-		for i := uint(0); i < params.NamedChildCount(); i++ {
-			// ILLIA: FIXME
-
-			param := params.NamedChild(i)
-			if param == nil {
-				continue
-			}
-
+		for _, param := range params.NamedChildren(cursor) {
 			if pattern := param.ChildByFieldName("pattern"); pattern != nil {
-				addBindingNames(dst, pattern, code)
+				addBindingNames(dst, pattern, cursor, code)
 				continue
 			}
 
 			if name := param.ChildByFieldName("name"); name != nil {
-				addBindingNames(dst, name, code)
+				addBindingNames(dst, name, cursor, code)
 				continue
 			}
 
 			if isBindingPatternKind(param.Kind()) {
-				addBindingNames(dst, param, code)
+				addBindingNames(dst, &param, cursor, code)
 			}
 		}
 	}
 
 	if singleParam := fn.ChildByFieldName("parameter"); singleParam != nil {
-		addBindingNames(dst, singleParam, code)
+		addBindingNames(dst, singleParam, cursor, code)
 	}
 }
 
-func addBindingNames(dst map[string]struct{}, root *tree_sitter.Node, code []byte) {
-	for _, name := range collectBindingIdentifiers(root, code) {
+func addBindingNames(dst map[string]struct{}, root *tree_sitter.Node, cursor *tree_sitter.TreeCursor, code []byte) {
+	for _, name := range collectBindingIdentifiers(root, cursor, code) {
 		dst[name] = struct{}{}
 	}
 }
 
-func walkNamedNodes(root *tree_sitter.Node, visit func(*tree_sitter.Node)) {
+func walkNamedNodes(root *tree_sitter.Node, cursor *tree_sitter.TreeCursor, visit func(*tree_sitter.Node)) {
 	if root == nil {
 		return
 	}
@@ -442,13 +434,8 @@ func walkNamedNodes(root *tree_sitter.Node, visit func(*tree_sitter.Node)) {
 
 		visit(n)
 
-		for i := uint(0); i < n.NamedChildCount(); i++ {
-			// ILLIA: FIXME
-
-			child := n.NamedChild(i)
-			if child != nil {
-				stack = append(stack, child)
-			}
+		for _, child := range n.NamedChildren(cursor) {
+			stack = append(stack, &child)
 		}
 	}
 }
