@@ -28,7 +28,7 @@ func (f fakeFrontend) ParseEntries(src string) ([]core.Entry, error) {
 func TestRegistryRegisterAndLookup(t *testing.T) {
 	r := NewRegistry()
 
-	ts := fakeFrontend{languageID: " TypeScript ", extensions: []string{".TS", ".tsx"}}
+	ts := fakeFrontend{languageID: " TypeScript ", extensions: []string{".TS", "tsx"}}
 	if err := r.Register(ts); err != nil {
 		t.Fatalf("register failed: %v", err)
 	}
@@ -134,6 +134,49 @@ func TestRegistryRegisterRejectsExtensionCollision(t *testing.T) {
 	}
 	if !strings.Contains(err.Error(), "extension \".ts\" already registered") {
 		t.Fatalf("unexpected error: %v", err)
+	}
+}
+
+func TestRegistryByLanguageNormalization(t *testing.T) {
+	r := NewRegistry()
+	mustRegister(t, r, fakeFrontend{languageID: " TypeScript ", extensions: []string{".ts"}})
+
+	if _, ok := r.ByLanguage("TYPESCRIPT"); !ok {
+		t.Fatalf("expected ByLanguage to normalize case")
+	}
+	if _, ok := r.ByLanguage(" typescript "); !ok {
+		t.Fatalf("expected ByLanguage to normalize whitespace")
+	}
+	if _, ok := r.ByLanguage("unknown"); ok {
+		t.Fatalf("expected unknown language lookup to fail")
+	}
+}
+
+func TestNormalizeLanguageID(t *testing.T) {
+	if got := normalizeLanguageID(" TypeScript "); got != "typescript" {
+		t.Fatalf("normalizeLanguageID mismatch: got %q", got)
+	}
+	if got := normalizeLanguageID("   "); got != "" {
+		t.Fatalf("normalizeLanguageID should return empty for whitespace-only input, got %q", got)
+	}
+}
+
+func TestNormalizeExtension(t *testing.T) {
+	cases := []struct {
+		in   string
+		want string
+	}{
+		{in: "", want: ""},
+		{in: "   ", want: ""},
+		{in: ".TS", want: ".ts"},
+		{in: "ts", want: ".ts"},
+		{in: "  tsx  ", want: ".tsx"},
+	}
+
+	for _, tc := range cases {
+		if got := normalizeExtension(tc.in); got != tc.want {
+			t.Fatalf("normalizeExtension(%q) mismatch\nwant: %q\ngot:  %q", tc.in, tc.want, got)
+		}
 	}
 }
 
