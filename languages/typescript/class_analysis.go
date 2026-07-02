@@ -7,11 +7,21 @@ import (
 	"strings"
 
 	"ts-cohesion/core"
-	"ts-cohesion/frontend"
 
 	tree_sitter "github.com/tree-sitter/go-tree-sitter"
 	tree_sitter_typescript "github.com/tree-sitter/tree-sitter-typescript/bindings/go"
 )
+
+type ClassAnalysis struct {
+	ClassName string
+	Members   []core.Entry
+	Islands   core.Islands
+	Seams     []core.Islands
+}
+
+func (c ClassAnalysis) Cohesion() float64 {
+	return c.Islands.Cohesion()
+}
 
 type classMember struct {
 	id    int
@@ -80,7 +90,7 @@ func (ctx *classMemberContext) add(name string, decl string, scope *tree_sitter.
 	ctx.nextID++
 }
 
-func AnalyzeClassesFromReader(r io.Reader, maxCutSize int, minClusterSize int) ([]frontend.ClassAnalysis, error) {
+func AnalyzeClassesFromReader(r io.Reader, maxCutSize int, minClusterSize int) ([]ClassAnalysis, error) {
 	if r == nil {
 		return nil, fmt.Errorf("reader is nil")
 	}
@@ -93,7 +103,7 @@ func AnalyzeClassesFromReader(r io.Reader, maxCutSize int, minClusterSize int) (
 	return AnalyzeClassesFromString(string(data), maxCutSize, minClusterSize)
 }
 
-func AnalyzeClassesFromString(src string, maxCutSize int, minClusterSize int) ([]frontend.ClassAnalysis, error) {
+func AnalyzeClassesFromString(src string, maxCutSize int, minClusterSize int) ([]ClassAnalysis, error) {
 	code := []byte(src)
 
 	parser := tree_sitter.NewParser()
@@ -116,7 +126,7 @@ func AnalyzeClassesFromString(src string, maxCutSize int, minClusterSize int) ([
 
 	analysisCtx := newClassAnalysisContext(root, code)
 	classes := analysisCtx.extractTopLevelClasses(root)
-	analyses := make([]frontend.ClassAnalysis, 0, len(classes))
+	analyses := make([]ClassAnalysis, 0, len(classes))
 
 	for _, c := range classes {
 		memberCtx := newClassMemberContext(c.node, c.name, code)
@@ -130,7 +140,7 @@ func AnalyzeClassesFromString(src string, maxCutSize int, minClusterSize int) ([
 			seams = append(seams, core.FindEdgeSeams(island, maxCutSize, minClusterSize)...)
 		}
 
-		analyses = append(analyses, frontend.ClassAnalysis{
+		analyses = append(analyses, ClassAnalysis{
 			ClassName: c.name,
 			Members:   entries,
 			Islands:   islands,

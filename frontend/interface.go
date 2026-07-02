@@ -2,20 +2,35 @@ package frontend
 
 import "ts-cohesion/core"
 
-type ClassAnalysis struct {
-	ClassName string
-	Members   []core.Entry
-	Islands   core.Islands
-	Seams     []core.Islands
+type UnitKind string
+
+const (
+	UnitKindClass UnitKind = "class"
+)
+
+type AnalysisOptions struct {
+	MaxCutSize     int
+	MinClusterSize int
 }
 
-func (c ClassAnalysis) Cohesion() float64 {
-	return c.Islands.Cohesion()
+type UnitAnalysis struct {
+	Kind    UnitKind
+	Name    string
+	Entries []core.Entry
+	Islands core.Islands
+	Seams   []core.Islands
+}
+
+func (u UnitAnalysis) Cohesion() float64 {
+	return u.Islands.Cohesion()
 }
 
 type Frontend interface {
 	LanguageID() string
 	Extensions() []string
 	ParseEntries(src string) ([]core.Entry, error)
-	AnalyzeClassesFromString(src string, maxCutSize int, minClusterSize int) ([]ClassAnalysis, error)
+}
+
+type NestedUnitAnalyzer interface {
+	AnalyzeUnitsFromString(src string, opts AnalysisOptions) ([]UnitAnalysis, error)
 }

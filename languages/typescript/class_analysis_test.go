@@ -6,7 +6,6 @@ import (
 	"testing"
 
 	"ts-cohesion/core"
-	"ts-cohesion/frontend"
 )
 
 func TestAnalyzeClassesFromString_BasicMemberGraph(t *testing.T) {
@@ -319,7 +318,7 @@ func normalizeDecls(decls []string) {
 	sort.Strings(decls)
 }
 
-func findClassByName(t *testing.T, classes []frontend.ClassAnalysis, name string) frontend.ClassAnalysis {
+func findClassByName(t *testing.T, classes []ClassAnalysis, name string) ClassAnalysis {
 	t.Helper()
 	for _, c := range classes {
 		if c.ClassName == name {
@@ -327,5 +326,5 @@ func findClassByName(t *testing.T, classes []frontend.ClassAnalysis, name string
 		}
 	}
 	t.Fatalf("class %q not found in %#v", name, classes)
-	return frontend.ClassAnalysis{}
+	return ClassAnalysis{}
 }

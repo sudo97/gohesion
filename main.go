@@ -121,7 +121,7 @@ func parseCLIOptions() (cliOptions, error) {
 
 func configureUsage() {
 	flag.Usage = func() {
-		fmt.Fprintf(flag.CommandLine.Output(), "Usage: %s [options] <path-to-typescript-file>\n\n", os.Args[0])
+		fmt.Fprintf(flag.CommandLine.Output(), "Usage: %s [options] <path-to-source-file>\n\n", os.Args[0])
 		fmt.Fprintf(flag.CommandLine.Output(), "Options:\n")
 		flag.PrintDefaults()
 	}
@@ -180,9 +180,9 @@ func analyzeFile(path string, maxCut int, minCluster int) (analysisOutput, error
 		return analysisOutput{}, fmt.Errorf("error parsing module entries: %w", err)
 	}
 
-	classAnalyses, err := languageFrontend.AnalyzeClassesFromString(src, maxCut, minCluster)
+	unitAnalyses, err := analyzeNestedUnits(languageFrontend, src, maxCut, minCluster)
 	if err != nil {
-		return analysisOutput{}, fmt.Errorf("error analyzing classes: %w", err)
+		return analysisOutput{}, fmt.Errorf("error analyzing nested units: %w", err)
 	}
 
 	islands := core.GroupIslands(entries)
@@ -190,7 +190,7 @@ func analyzeFile(path string, maxCut int, minCluster int) (analysisOutput, error
 		NumGroups: len(islands),
 		Cohesion:  islands.Cohesion(),
 		Groups:    buildOutputGroups(entries, islands, maxCut, minCluster),
-		Classes:   buildOutputClasses(classAnalyses, maxCut, minCluster),
+		Classes:   buildOutputClasses(classUnitAnalyses(unitAnalyses), maxCut, minCluster),
 	}, nil
 }
 
@@ -208,14 +208,37 @@ func writeJSON(result analysisOutput) error {
 	return encoder.Encode(result)
 }
 
-func buildOutputClasses(classes []frontend.ClassAnalysis, maxCutSize int, minClusterSize int) []outputClass {
+func analyzeNestedUnits(languageFrontend frontend.Frontend, src string, maxCut int, minCluster int) ([]frontend.UnitAnalysis, error) {
+	nestedAnalyzer, ok := languageFrontend.(frontend.NestedUnitAnalyzer)
+	if !ok {
+		return nil, nil
+	}
+
+	return nestedAnalyzer.AnalyzeUnitsFromString(src, frontend.AnalysisOptions{
+		MaxCutSize:     maxCut,
+		MinClusterSize: minCluster,
+	})
+}
+
+func classUnitAnalyses(units []frontend.UnitAnalysis) []frontend.UnitAnalysis {
+	classes := make([]frontend.UnitAnalysis, 0)
+	for _, unit := range units {
+		if unit.Kind != frontend.UnitKindClass {
+			continue
+		}
+		classes = append(classes, unit)
+	}
+	return classes
+}
+
+func buildOutputClasses(classes []frontend.UnitAnalysis, maxCutSize int, minClusterSize int) []outputClass {
 	out := make([]outputClass, 0, len(classes))
 	for _, c := range classes {
 		out = append(out, outputClass{
-			ClassName: c.ClassName,
+			ClassName: c.Name,
 			NumGroups: len(c.Islands),
 			Cohesion:  c.Cohesion(),
-			Groups:    buildOutputGroups(c.Members, c.Islands, maxCutSize, minClusterSize),
+			Groups:    buildOutputGroups(c.Entries, c.Islands, maxCutSize, minClusterSize),
 		})
 	}
 	return out
