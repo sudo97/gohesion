@@ -6,6 +6,7 @@ import (
 	"strings"
 	"testing"
 
+	"ts-cohesion/core"
 	"ts-cohesion/frontend"
 )
 
@@ -140,6 +141,44 @@ func TestDefaultFrontendRegistry_RegistersSvelte(t *testing.T) {
 	registry := mustNewDefaultFrontendRegistry(t)
 	if _, ok := registry.ByPath("component.svelte"); !ok {
 		t.Fatalf("expected .svelte to resolve to a frontend")
+	}
+}
+
+func TestJoinCutEdges_IncludesLineAndCol(t *testing.T) {
+	edges := []outputCutEdge{{
+		FromID:   1,
+		FromDecl: "alpha",
+		FromLine: 11,
+		FromCol:  4,
+		ToID:     2,
+		ToDecl:   "beta",
+		ToLine:   19,
+		ToCol:    7,
+	}}
+
+	got := joinCutEdges(edges)
+	expected := "alpha (#1) [11:4] <-> beta (#2) [19:7]"
+	if got != expected {
+		t.Fatalf("unexpected cut edge label\nwant: %s\ngot:  %s", expected, got)
+	}
+}
+
+func TestSeamCutEdges_ExposeEndpointLineAndCol(t *testing.T) {
+	entries := []core.Entry{
+		{Id: 1, Decl: "left", Line: 3, Col: 2, Deps: []int{2}},
+		{Id: 2, Decl: "right", Line: 9, Col: 5, Deps: nil},
+	}
+	left := []outputMember{{ID: 1, Decl: "left", Line: 3, Col: 2}}
+	right := []outputMember{{ID: 2, Decl: "right", Line: 9, Col: 5}}
+
+	edges := seamCutEdges(entries, left, right)
+	if len(edges) != 1 {
+		t.Fatalf("expected 1 seam cut edge, got %d", len(edges))
+	}
+
+	edge := edges[0]
+	if edge.FromLine != 3 || edge.FromCol != 2 || edge.ToLine != 9 || edge.ToCol != 5 {
+		t.Fatalf("unexpected edge positions: %#v", edge)
 	}
 }
 

@@ -27,8 +27,12 @@ type outputMember struct {
 type outputCutEdge struct {
 	FromID   int    `json:"fromId"`
 	FromDecl string `json:"fromDecl"`
+	FromLine int    `json:"fromLine"`
+	FromCol  int    `json:"fromCol"`
 	ToID     int    `json:"toId"`
 	ToDecl   string `json:"toDecl"`
+	ToLine   int    `json:"toLine"`
+	ToCol    int    `json:"toCol"`
 }
 
 type outputSeam struct {
@@ -615,7 +619,7 @@ func joinCutEdges(edges []outputCutEdge) string {
 	}
 	labels := make([]string, 0, len(edges))
 	for _, edge := range edges {
-		labels = append(labels, fmt.Sprintf("%s (#%d) <-> %s (#%d)", edge.FromDecl, edge.FromID, edge.ToDecl, edge.ToID))
+		labels = append(labels, fmt.Sprintf("%s (#%d) [%d:%d] <-> %s (#%d) [%d:%d]", edge.FromDecl, edge.FromID, edge.FromLine, edge.FromCol, edge.ToDecl, edge.ToID, edge.ToLine, edge.ToCol))
 	}
 	return strings.Join(labels, ", ")
 }
@@ -636,8 +640,8 @@ type edgeKey struct {
 func seamCutEdges(entries []core.Entry, left []outputMember, right []outputMember) []outputCutEdge {
 	leftSet := memberIDSet(left)
 	rightSet := memberIDSet(right)
-	idToDecl := entryDeclMap(entries)
-	unique := collectCrossCutEdges(entries, leftSet, rightSet, idToDecl)
+	idToPresentation := entryPresentationMap(entries)
+	unique := collectCrossCutEdges(entries, leftSet, rightSet, idToPresentation)
 	return sortedCutEdges(unique)
 }
 
@@ -649,16 +653,22 @@ func memberIDSet(members []outputMember) map[int]struct{} {
 	return set
 }
 
-func entryDeclMap(entries []core.Entry) map[int]string {
-	idToDecl := make(map[int]string, len(entries))
-	for _, e := range entries {
-		idToDecl[e.Id] = e.Decl
-	}
-	return idToDecl
+type entryPresentation struct {
+	decl string
+	line int
+	col  int
 }
 
-func collectCrossCutEdges(entries []core.Entry, leftSet map[int]struct{}, rightSet map[int]struct{}, idToDecl map[int]string) map[edgeKey]outputCutEdge {
-	collector := newCutEdgeCollector(leftSet, rightSet, idToDecl)
+func entryPresentationMap(entries []core.Entry) map[int]entryPresentation {
+	idToPresentation := make(map[int]entryPresentation, len(entries))
+	for _, e := range entries {
+		idToPresentation[e.Id] = entryPresentation{decl: e.Decl, line: e.Line, col: e.Col}
+	}
+	return idToPresentation
+}
+
+func collectCrossCutEdges(entries []core.Entry, leftSet map[int]struct{}, rightSet map[int]struct{}, idToPresentation map[int]entryPresentation) map[edgeKey]outputCutEdge {
+	collector := newCutEdgeCollector(leftSet, rightSet, idToPresentation)
 	for _, entry := range entries {
 		collector.collectFromEntry(entry)
 	}
@@ -666,18 +676,18 @@ func collectCrossCutEdges(entries []core.Entry, leftSet map[int]struct{}, rightS
 }
 
 type cutEdgeCollector struct {
-	leftSet  map[int]struct{}
-	rightSet map[int]struct{}
-	idToDecl map[int]string
-	unique   map[edgeKey]outputCutEdge
+	leftSet          map[int]struct{}
+	rightSet         map[int]struct{}
+	idToPresentation map[int]entryPresentation
+	unique           map[edgeKey]outputCutEdge
 }
 
-func newCutEdgeCollector(leftSet map[int]struct{}, rightSet map[int]struct{}, idToDecl map[int]string) cutEdgeCollector {
+func newCutEdgeCollector(leftSet map[int]struct{}, rightSet map[int]struct{}, idToPresentation map[int]entryPresentation) cutEdgeCollector {
 	return cutEdgeCollector{
-		leftSet:  leftSet,
-		rightSet: rightSet,
-		idToDecl: idToDecl,
-		unique:   map[edgeKey]outputCutEdge{},
+		leftSet:          leftSet,
+		rightSet:         rightSet,
+		idToPresentation: idToPresentation,
+		unique:           map[edgeKey]outputCutEdge{},
 	}
 }
 
@@ -712,11 +722,17 @@ func (c *cutEdgeCollector) register(idA int, idB int) {
 	if _, exists := c.unique[key]; exists {
 		return
 	}
+	from := c.idToPresentation[a]
+	to := c.idToPresentation[b]
 	c.unique[key] = outputCutEdge{
 		FromID:   a,
-		FromDecl: c.idToDecl[a],
+		FromDecl: from.decl,
+		FromLine: from.line,
+		FromCol:  from.col,
 		ToID:     b,
-		ToDecl:   c.idToDecl[b],
+		ToDecl:   to.decl,
+		ToLine:   to.line,
+		ToCol:    to.col,
 	}
 }
 

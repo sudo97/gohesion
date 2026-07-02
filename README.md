@@ -70,7 +70,7 @@ Each `groups[]` item:
 - `members[]` (`id`, `decl`, `line`, `col`)
 - `seams[]` with:
   - `seamId`, `leftSize`, `rightSize`, `cutSize`
-  - `cutEdges[]` (`fromId`, `fromDecl`, `toId`, `toDecl`)
+  - `cutEdges[]` (`fromId`, `fromDecl`, `fromLine`, `fromCol`, `toId`, `toDecl`, `toLine`, `toCol`)
   - `leftMembers[]`, `rightMembers[]`
 
 ---
