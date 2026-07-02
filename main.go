@@ -7,6 +7,10 @@ import (
 	"os"
 	"sort"
 	"strings"
+
+	"ts-cohesion/core"
+	"ts-cohesion/frontend"
+	"ts-cohesion/languages/typescript"
 )
 
 type outputMember struct {
@@ -157,17 +161,31 @@ func analyzeFile(path string, maxCut int, minCluster int) (analysisOutput, error
 	}
 
 	src := string(data)
-	entries, err := ParseEntries(src)
+	registry, err := newDefaultFrontendRegistry()
+	if err != nil {
+		return analysisOutput{}, fmt.Errorf("error initializing language frontends: %w", err)
+	}
+
+	languageFrontend, ok := registry.ByPath(path)
+	if !ok {
+		supported := strings.Join(registry.SupportedLanguages(), ", ")
+		if supported == "" {
+			supported = "none"
+		}
+		return analysisOutput{}, fmt.Errorf("unsupported file type for %q (available languages: %s)", path, supported)
+	}
+
+	entries, err := languageFrontend.ParseEntries(src)
 	if err != nil {
 		return analysisOutput{}, fmt.Errorf("error parsing module entries: %w", err)
 	}
 
-	classAnalyses, err := AnalyzeClassesFromString(src, maxCut, minCluster)
+	classAnalyses, err := languageFrontend.AnalyzeClassesFromString(src, maxCut, minCluster)
 	if err != nil {
 		return analysisOutput{}, fmt.Errorf("error analyzing classes: %w", err)
 	}
 
-	islands := GroupIslands(entries)
+	islands := core.GroupIslands(entries)
 	return analysisOutput{
 		NumGroups: len(islands),
 		Cohesion:  islands.Cohesion(),
@@ -176,13 +194,21 @@ func analyzeFile(path string, maxCut int, minCluster int) (analysisOutput, error
 	}, nil
 }
 
+func newDefaultFrontendRegistry() (*frontend.Registry, error) {
+	registry := frontend.NewRegistry()
+	if err := registry.Register(typescript.NewFrontend()); err != nil {
+		return nil, err
+	}
+	return registry, nil
+}
+
 func writeJSON(result analysisOutput) error {
 	encoder := json.NewEncoder(os.Stdout)
 	encoder.SetIndent("", "  ")
 	return encoder.Encode(result)
 }
 
-func buildOutputClasses(classes []ClassAnalysis, maxCutSize int, minClusterSize int) []outputClass {
+func buildOutputClasses(classes []frontend.ClassAnalysis, maxCutSize int, minClusterSize int) []outputClass {
 	out := make([]outputClass, 0, len(classes))
 	for _, c := range classes {
 		out = append(out, outputClass{
@@ -195,7 +221,7 @@ func buildOutputClasses(classes []ClassAnalysis, maxCutSize int, minClusterSize 
 	return out
 }
 
-func buildOutputGroups(entries []Entry, islands Islands, maxCutSize int, minClusterSize int) []outputGroup {
+func buildOutputGroups(entries []core.Entry, islands core.Islands, maxCutSize int, minClusterSize int) []outputGroup {
 	groups := make([]outputGroup, 0, len(islands))
 	for i, group := range islands {
 		groups = append(groups, outputGroup{
@@ -206,7 +232,7 @@ func buildOutputGroups(entries []Entry, islands Islands, maxCutSize int, minClus
 	}
 
 	for i, island := range islands {
-		seams := FindEdgeSeams(island, maxCutSize, minClusterSize)
+		seams := core.FindEdgeSeams(island, maxCutSize, minClusterSize)
 		for seamIndex, partition := range seams {
 			if len(partition) != 2 {
 				continue
@@ -230,8 +256,8 @@ func buildOutputGroups(entries []Entry, islands Islands, maxCutSize int, minClus
 	return groups
 }
 
-func toOutputMembers(group []Entry) []outputMember {
-	items := append([]Entry{}, group...)
+func toOutputMembers(group []core.Entry) []outputMember {
+	items := append([]core.Entry{}, group...)
 	sort.Slice(items, func(i, j int) bool { return items[i].Id < items[j].Id })
 
 	members := make([]outputMember, 0, len(items))
@@ -347,7 +373,7 @@ type edgeKey struct {
 	b int
 }
 
-func seamCutEdges(entries []Entry, left []outputMember, right []outputMember) []outputCutEdge {
+func seamCutEdges(entries []core.Entry, left []outputMember, right []outputMember) []outputCutEdge {
 	leftSet := memberIDSet(left)
 	rightSet := memberIDSet(right)
 	idToDecl := entryDeclMap(entries)
@@ -363,7 +389,7 @@ func memberIDSet(members []outputMember) map[int]struct{} {
 	return set
 }
 
-func entryDeclMap(entries []Entry) map[int]string {
+func entryDeclMap(entries []core.Entry) map[int]string {
 	idToDecl := make(map[int]string, len(entries))
 	for _, e := range entries {
 		idToDecl[e.Id] = e.Decl
@@ -371,7 +397,7 @@ func entryDeclMap(entries []Entry) map[int]string {
 	return idToDecl
 }
 
-func collectCrossCutEdges(entries []Entry, leftSet map[int]struct{}, rightSet map[int]struct{}, idToDecl map[int]string) map[edgeKey]outputCutEdge {
+func collectCrossCutEdges(entries []core.Entry, leftSet map[int]struct{}, rightSet map[int]struct{}, idToDecl map[int]string) map[edgeKey]outputCutEdge {
 	collector := newCutEdgeCollector(leftSet, rightSet, idToDecl)
 	for _, entry := range entries {
 		collector.collectFromEntry(entry)
@@ -395,7 +421,7 @@ func newCutEdgeCollector(leftSet map[int]struct{}, rightSet map[int]struct{}, id
 	}
 }
 
-func (c *cutEdgeCollector) collectFromEntry(entry Entry) {
+func (c *cutEdgeCollector) collectFromEntry(entry core.Entry) {
 	inLeft, inRight := c.sideMembership(entry.Id)
 	if !inLeft && !inRight {
 		return

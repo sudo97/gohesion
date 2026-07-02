@@ -1,9 +1,12 @@
-package main
+package typescript
 
 import (
 	"reflect"
 	"sort"
 	"testing"
+
+	"ts-cohesion/core"
+	"ts-cohesion/frontend"
 )
 
 func TestAnalyzeClassesFromString_BasicMemberGraph(t *testing.T) {
@@ -219,12 +222,12 @@ func TestAnalyzeClassesFromString_MultipleClasses(t *testing.T) {
 	assertMemberDepsByDeclPrefix(t, b.Members, "method beta", "method alpha")
 }
 
-func assertHasMemberDeclPrefix(t *testing.T, members []Entry, prefix string) {
+func assertHasMemberDeclPrefix(t *testing.T, members []core.Entry, prefix string) {
 	t.Helper()
 	_ = findMemberByDeclPrefix(t, members, prefix)
 }
 
-func assertMemberDepsByDeclPrefix(t *testing.T, members []Entry, fromPrefix string, depPrefixes ...string) {
+func assertMemberDepsByDeclPrefix(t *testing.T, members []core.Entry, fromPrefix string, depPrefixes ...string) {
 	t.Helper()
 
 	from := findMemberByDeclPrefix(t, members, fromPrefix)
@@ -242,9 +245,9 @@ func assertMemberDepsByDeclPrefix(t *testing.T, members []Entry, fromPrefix stri
 	}
 }
 
-func findMemberByDeclPrefix(t *testing.T, members []Entry, prefix string) Entry {
+func findMemberByDeclPrefix(t *testing.T, members []core.Entry, prefix string) core.Entry {
 	t.Helper()
-	matches := make([]Entry, 0, 1)
+	matches := make([]core.Entry, 0, 1)
 	for _, e := range members {
 		if len(e.Decl) >= len(prefix) && e.Decl[:len(prefix)] == prefix {
 			matches = append(matches, e)
@@ -260,7 +263,7 @@ func findMemberByDeclPrefix(t *testing.T, members []Entry, prefix string) Entry 
 	return matches[0]
 }
 
-func depDeclsForMembers(t *testing.T, members []Entry, from Entry) []string {
+func depDeclsForMembers(t *testing.T, members []core.Entry, from core.Entry) []string {
 	t.Helper()
 
 	idToDecl := map[int]string{}
@@ -285,7 +288,7 @@ func depDeclsForMembers(t *testing.T, members []Entry, from Entry) []string {
 	return deps
 }
 
-func containsDeclPartition(candidates []Islands, expectedA []string, expectedB []string) bool {
+func containsDeclPartition(candidates []core.Islands, expectedA []string, expectedB []string) bool {
 	normalizeDecls(expectedA)
 	normalizeDecls(expectedB)
 
@@ -303,7 +306,7 @@ func containsDeclPartition(candidates []Islands, expectedA []string, expectedB [
 	return false
 }
 
-func declsOfGroup(group []Entry) []string {
+func declsOfGroup(group []core.Entry) []string {
 	decls := make([]string, 0, len(group))
 	for _, e := range group {
 		decls = append(decls, e.Decl)
@@ -316,7 +319,7 @@ func normalizeDecls(decls []string) {
 	sort.Strings(decls)
 }
 
-func findClassByName(t *testing.T, classes []ClassAnalysis, name string) ClassAnalysis {
+func findClassByName(t *testing.T, classes []frontend.ClassAnalysis, name string) frontend.ClassAnalysis {
 	t.Helper()
 	for _, c := range classes {
 		if c.ClassName == name {
@@ -324,5 +327,5 @@ func findClassByName(t *testing.T, classes []ClassAnalysis, name string) ClassAn
 		}
 	}
 	t.Fatalf("class %q not found in %#v", name, classes)
-	return ClassAnalysis{}
+	return frontend.ClassAnalysis{}
 }

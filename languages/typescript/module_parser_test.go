@@ -1,10 +1,12 @@
-package main
+package typescript
 
 import (
 	"reflect"
 	"sort"
 	"strings"
 	"testing"
+
+	"ts-cohesion/core"
 )
 
 func TestParseEntriesFromString_TypeDefinitions(t *testing.T) {
@@ -299,7 +301,7 @@ func TestParseEntriesFromString_TSXComponentRendersAnother_ComponentCohesion(t *
 	assertDepsByDeclPrefix(t, entries, "const Child")
 	assertDepsByDeclPrefix(t, entries, "const Parent", "const Child")
 
-	islands := GroupIslands(entries)
+	islands := core.GroupIslands(entries)
 	if len(islands) != 1 {
 		t.Fatalf("expected one island for connected TSX components, got %d", len(islands))
 	}
@@ -308,12 +310,12 @@ func TestParseEntriesFromString_TSXComponentRendersAnother_ComponentCohesion(t *
 	}
 }
 
-func assertHasDeclPrefix(t *testing.T, entries []Entry, prefix string) {
+func assertHasDeclPrefix(t *testing.T, entries []core.Entry, prefix string) {
 	t.Helper()
 	_ = findEntryByDeclPrefix(t, entries, prefix)
 }
 
-func assertDepsByDeclPrefix(t *testing.T, entries []Entry, fromPrefix string, depPrefixes ...string) {
+func assertDepsByDeclPrefix(t *testing.T, entries []core.Entry, fromPrefix string, depPrefixes ...string) {
 	t.Helper()
 
 	from := findEntryByDeclPrefix(t, entries, fromPrefix)
@@ -331,9 +333,9 @@ func assertDepsByDeclPrefix(t *testing.T, entries []Entry, fromPrefix string, de
 	}
 }
 
-func findEntryByDeclPrefix(t *testing.T, entries []Entry, prefix string) Entry {
+func findEntryByDeclPrefix(t *testing.T, entries []core.Entry, prefix string) core.Entry {
 	t.Helper()
-	matches := make([]Entry, 0, 1)
+	matches := make([]core.Entry, 0, 1)
 	for _, e := range entries {
 		if strings.HasPrefix(e.Decl, prefix) {
 			matches = append(matches, e)
@@ -349,7 +351,7 @@ func findEntryByDeclPrefix(t *testing.T, entries []Entry, prefix string) Entry {
 	return matches[0]
 }
 
-func depDeclsForEntry(t *testing.T, entries []Entry, from Entry) []string {
+func depDeclsForEntry(t *testing.T, entries []core.Entry, from core.Entry) []string {
 	t.Helper()
 
 	idToDecl := map[int]string{}
@@ -374,7 +376,7 @@ func depDeclsForEntry(t *testing.T, entries []Entry, from Entry) []string {
 	return deps
 }
 
-func entryModel(entries []Entry) map[string][]string {
+func entryModel(entries []core.Entry) map[string][]string {
 	idToDecl := map[int]string{}
 	for _, e := range entries {
 		idToDecl[e.Id] = e.Decl

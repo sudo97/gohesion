@@ -1,4 +1,4 @@
-package main
+package typescript
 
 import (
 	"fmt"
@@ -6,25 +6,17 @@ import (
 	"sort"
 	"strings"
 
+	"ts-cohesion/core"
+	"ts-cohesion/frontend"
+
 	tree_sitter "github.com/tree-sitter/go-tree-sitter"
 	tree_sitter_typescript "github.com/tree-sitter/tree-sitter-typescript/bindings/go"
 )
 
-type ClassAnalysis struct {
-	ClassName string
-	Members   []Entry
-	Islands   Islands
-	Seams     []Islands
-}
-
-func (c ClassAnalysis) Cohesion() float64 {
-	return c.Islands.Cohesion()
-}
-
 type classMember struct {
 	id    int
 	name  string
-	entry Entry
+	entry core.Entry
 	scope *tree_sitter.Node
 }
 
@@ -77,7 +69,7 @@ func (ctx *classMemberContext) add(name string, decl string, scope *tree_sitter.
 	ctx.members = append(ctx.members, classMember{
 		id:   ctx.nextID,
 		name: name,
-		entry: Entry{
+		entry: core.Entry{
 			Id:   ctx.nextID,
 			Decl: decl,
 			Line: line,
@@ -88,7 +80,7 @@ func (ctx *classMemberContext) add(name string, decl string, scope *tree_sitter.
 	ctx.nextID++
 }
 
-func AnalyzeClassesFromReader(r io.Reader, maxCutSize int, minClusterSize int) ([]ClassAnalysis, error) {
+func AnalyzeClassesFromReader(r io.Reader, maxCutSize int, minClusterSize int) ([]frontend.ClassAnalysis, error) {
 	if r == nil {
 		return nil, fmt.Errorf("reader is nil")
 	}
@@ -101,7 +93,7 @@ func AnalyzeClassesFromReader(r io.Reader, maxCutSize int, minClusterSize int) (
 	return AnalyzeClassesFromString(string(data), maxCutSize, minClusterSize)
 }
 
-func AnalyzeClassesFromString(src string, maxCutSize int, minClusterSize int) ([]ClassAnalysis, error) {
+func AnalyzeClassesFromString(src string, maxCutSize int, minClusterSize int) ([]frontend.ClassAnalysis, error) {
 	code := []byte(src)
 
 	parser := tree_sitter.NewParser()
@@ -124,7 +116,7 @@ func AnalyzeClassesFromString(src string, maxCutSize int, minClusterSize int) ([
 
 	analysisCtx := newClassAnalysisContext(root, code)
 	classes := analysisCtx.extractTopLevelClasses(root)
-	analyses := make([]ClassAnalysis, 0, len(classes))
+	analyses := make([]frontend.ClassAnalysis, 0, len(classes))
 
 	for _, c := range classes {
 		memberCtx := newClassMemberContext(c.node, c.name, code)
@@ -132,13 +124,13 @@ func AnalyzeClassesFromString(src string, maxCutSize int, minClusterSize int) ([
 		memberCtx.resolveClassMemberDeps()
 		entries := memberCtx.entries()
 
-		islands := GroupIslands(entries)
-		seams := make([]Islands, 0)
+		islands := core.GroupIslands(entries)
+		seams := make([]core.Islands, 0)
 		for _, island := range islands {
-			seams = append(seams, FindEdgeSeams(island, maxCutSize, minClusterSize)...)
+			seams = append(seams, core.FindEdgeSeams(island, maxCutSize, minClusterSize)...)
 		}
 
-		analyses = append(analyses, ClassAnalysis{
+		analyses = append(analyses, frontend.ClassAnalysis{
 			ClassName: c.name,
 			Members:   entries,
 			Islands:   islands,
@@ -176,8 +168,8 @@ func (ctx *classAnalysisContext) collectClassFromNode(node *tree_sitter.Node, cl
 	}
 }
 
-func (ctx *classMemberContext) entries() []Entry {
-	entries := make([]Entry, 0, len(ctx.members))
+func (ctx *classMemberContext) entries() []core.Entry {
+	entries := make([]core.Entry, 0, len(ctx.members))
 	for _, member := range ctx.members {
 		entries = append(entries, member.entry)
 	}
@@ -271,22 +263,6 @@ func (ctx *classMemberContext) appendFieldMember(fieldNode *tree_sitter.Node) {
 		int(fieldNode.StartPosition().Row)+1,
 		int(fieldNode.StartPosition().Column)+1,
 	)
-}
-
-func nodeName(n *tree_sitter.Node, code []byte) string {
-	if n == nil {
-		return ""
-	}
-
-	name := strings.TrimSpace(n.Utf8Text(code))
-	if name == "" {
-		return ""
-	}
-	if strings.HasPrefix(name, "[") {
-		return ""
-	}
-
-	return name
 }
 
 type parameterPropertyField struct {

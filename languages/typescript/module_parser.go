@@ -1,9 +1,11 @@
-package main
+package typescript
 
 import (
 	"fmt"
 	"sort"
 	"strings"
+
+	"ts-cohesion/core"
 
 	tree_sitter "github.com/tree-sitter/go-tree-sitter"
 	tree_sitter_typescript "github.com/tree-sitter/tree-sitter-typescript/bindings/go"
@@ -35,7 +37,7 @@ func newModuleParseContext(root *tree_sitter.Node, code []byte) *moduleParseCont
 	}
 }
 
-func ParseEntries(src string) ([]Entry, error) {
+func ParseEntries(src string) ([]core.Entry, error) {
 	code := []byte(src)
 
 	parser := tree_sitter.NewParser()
@@ -96,10 +98,10 @@ func (ctx *moduleParseContext) declarationNameIndex() map[string]int {
 	return nameToID
 }
 
-func (ctx *moduleParseContext) declarationsToEntries() []Entry {
-	entries := make([]Entry, 0, len(ctx.decls))
+func (ctx *moduleParseContext) declarationsToEntries() []core.Entry {
+	entries := make([]core.Entry, 0, len(ctx.decls))
 	for _, d := range ctx.decls {
-		entries = append(entries, Entry{
+		entries = append(entries, core.Entry{
 			Id:   d.id,
 			Decl: d.decl,
 			Line: d.line,
@@ -454,23 +456,5 @@ func (ctx *moduleParseContext) walkNamedNodes(root *tree_sitter.Node, visit func
 		for i := range children {
 			stack = append(stack, children[i])
 		}
-	}
-}
-
-func isFunctionLikeNode(kind string) bool {
-	switch kind {
-	case "function_declaration", "function", "arrow_function", "generator_function", "method_definition":
-		return true
-	default:
-		return false
-	}
-}
-
-func isBindingPatternKind(kind string) bool {
-	switch kind {
-	case "identifier", "object_pattern", "array_pattern", "assignment_pattern", "rest_pattern":
-		return true
-	default:
-		return false
 	}
 }
