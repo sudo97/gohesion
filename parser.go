@@ -97,24 +97,26 @@ func extractModuleDeclarations(root *tree_sitter.Node, code []byte) []declaratio
 	decls := make([]declaration, 0)
 	nextID := 1
 
-	for i := uint(0); i < root.NamedChildCount(); i++ {
-		extractTopLevelDeclaration(root.NamedChild(i), code, &decls, &nextID)
+	cursor := root.Walk()
+
+	for _, ch := range root.NamedChildren(cursor) {
+		extractTopLevelDeclaration(&ch, cursor, code, &decls, &nextID)
 	}
 
 	return decls
 }
 
-func extractTopLevelDeclaration(node *tree_sitter.Node, code []byte, decls *[]declaration, nextID *int) {
+func extractTopLevelDeclaration(node *tree_sitter.Node, cursor *tree_sitter.TreeCursor, code []byte, decls *[]declaration, nextID *int) {
 	if node == nil {
 		return
 	}
 
 	switch node.Kind() {
 	case "export_statement":
-		extractExportedTopLevelDeclarations(node, code, decls, nextID)
+		extractExportedTopLevelDeclarations(node, cursor, code, decls, nextID)
 		return
 	case "import_statement":
-		appendImportDeclarations(node, code, decls, nextID)
+		appendImportDeclarations(node, cursor, code, decls, nextID)
 		return
 	case "lexical_declaration":
 		appendConstDeclarations(node, code, decls, nextID)
@@ -126,9 +128,9 @@ func extractTopLevelDeclaration(node *tree_sitter.Node, code []byte, decls *[]de
 	}
 }
 
-func extractExportedTopLevelDeclarations(node *tree_sitter.Node, code []byte, decls *[]declaration, nextID *int) {
-	for i := uint(0); i < node.NamedChildCount(); i++ {
-		extractTopLevelDeclaration(node.NamedChild(i), code, decls, nextID)
+func extractExportedTopLevelDeclarations(node *tree_sitter.Node, cursor *tree_sitter.TreeCursor, code []byte, decls *[]declaration, nextID *int) {
+	for _, ch := range node.NamedChildren(cursor) {
+		extractTopLevelDeclaration(&ch, cursor, code, decls, nextID)
 	}
 }
 
@@ -149,7 +151,7 @@ func namedDeclarationPrefix(kind string) (string, bool) {
 	}
 }
 
-func appendImportDeclarations(node *tree_sitter.Node, code []byte, decls *[]declaration, nextID *int) {
+func appendImportDeclarations(node *tree_sitter.Node, cursor *tree_sitter.TreeCursor, code []byte, decls *[]declaration, nextID *int) {
 	if node == nil || node.Kind() != "import_statement" {
 		return
 	}
@@ -159,18 +161,17 @@ func appendImportDeclarations(node *tree_sitter.Node, code []byte, decls *[]decl
 		return
 	}
 
-	appendDefaultImportDeclaration(importClause, code, decls, nextID)
+	appendDefaultImportDeclaration(importClause, cursor, code, decls, nextID)
 	appendNamespaceImportDeclaration(importClause, code, decls, nextID)
 	appendNamedImportDeclarations(importClause, code, decls, nextID)
 }
 
-func appendDefaultImportDeclaration(importClause *tree_sitter.Node, code []byte, decls *[]declaration, nextID *int) {
-	for i := uint(0); i < importClause.NamedChildCount(); i++ {
-		child := importClause.NamedChild(i)
-		if child == nil || child.Kind() != "identifier" {
+func appendDefaultImportDeclaration(importClause *tree_sitter.Node, cursor *tree_sitter.TreeCursor, code []byte, decls *[]declaration, nextID *int) {
+	for _, child := range importClause.NamedChildren(cursor) {
+		if child.Kind() != "identifier" {
 			continue
 		}
-		appendImportDeclarationForName(nodeName(child, code), child, decls, nextID)
+		appendImportDeclarationForName(nodeName(&child, code), &child, decls, nextID)
 		return
 	}
 }
