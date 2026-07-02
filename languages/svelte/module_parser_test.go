@@ -211,19 +211,72 @@ func TestParseEntries_PropsDestructuring_DoesNotCreateDependencyBetweenProps(t *
 		t.Fatalf("parse failed: %v", err)
 	}
 
-	assertHasDeclPrefix(t, entries, "const a")
-	assertHasDeclPrefix(t, entries, "const b")
+	assertHasDeclPrefix(t, entries, "let a")
+	assertHasDeclPrefix(t, entries, "let b")
 	assertHasDeclPrefix(t, entries, "const useA")
 	assertHasDeclPrefix(t, entries, "const useB")
 
-	assertEntryDependsOnDeclPrefix(t, entries, "const useA", "const a")
-	assertEntryDependsOnDeclPrefix(t, entries, "const useB", "const b")
-	assertEntryDoesNotDependOnDeclPrefix(t, entries, "const a", "const b")
-	assertEntryDoesNotDependOnDeclPrefix(t, entries, "const b", "const a")
+	assertEntryDependsOnDeclPrefix(t, entries, "const useA", "let a")
+	assertEntryDependsOnDeclPrefix(t, entries, "const useB", "let b")
+	assertEntryDoesNotDependOnDeclPrefix(t, entries, "let a", "let b")
+	assertEntryDoesNotDependOnDeclPrefix(t, entries, "let b", "let a")
 
 	islands := core.GroupIslands(entries)
 	if len(islands) != 2 {
 		t.Fatalf("expected 2 islands for independent props usage, got %d", len(islands))
+	}
+}
+
+func TestParseEntries_CustomComponentChildOfComponent_IsConnected(t *testing.T) {
+	src := `
+	<script lang="ts">
+	  import Parent from './Parent.svelte';
+	  import Child from './Child.svelte';
+	</script>
+
+	<Parent>
+	  <Child />
+	</Parent>
+	`
+
+	entries, err := ParseEntries(src)
+	if err != nil {
+		t.Fatalf("parse failed: %v", err)
+	}
+
+	islands := core.GroupIslands(entries)
+	if len(islands) != 1 {
+		t.Fatalf("expected 1 island for nested custom components, got %d", len(islands))
+	}
+}
+
+func TestParseEntries_CustomComponentDeepNesting_IsConnected(t *testing.T) {
+	src := `
+	<script lang="ts">
+	  import A from './A.svelte';
+	  import B from './B.svelte';
+	  import C from './C.svelte';
+	</script>
+
+	<A>
+	  <B>
+	    <C />
+	  </B>
+	</A>
+	`
+
+	entries, err := ParseEntries(src)
+	if err != nil {
+		t.Fatalf("parse failed: %v", err)
+	}
+
+	assertHasDeclPrefix(t, entries, "import A")
+	assertHasDeclPrefix(t, entries, "import B")
+	assertHasDeclPrefix(t, entries, "import C")
+
+	islands := core.GroupIslands(entries)
+	if len(islands) != 1 {
+		t.Fatalf("expected 1 island for deep nested custom components, got %d", len(islands))
 	}
 }
 

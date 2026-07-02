@@ -325,10 +325,10 @@ func TestParseEntriesFromString_SideEffectImportDoesNotCreateDeclarationNode(t *
 	assertNoDeclPrefix(t, entries, "import ")
 }
 
-func TestParseEntriesFromString_LetIsIgnoredByConstExtractor(t *testing.T) {
+func TestParseEntriesFromString_LetDeclarationsAreIncluded(t *testing.T) {
 	src := `
 	let A = 1;
-	const B = A + 1;
+	let B = A + 1;
 	`
 
 	entries, err := ParseEntries(src)
@@ -336,9 +336,10 @@ func TestParseEntriesFromString_LetIsIgnoredByConstExtractor(t *testing.T) {
 		t.Fatalf("parse failed: %v", err)
 	}
 
-	assertNoDeclPrefix(t, entries, "let A")
-	assertHasDeclPrefix(t, entries, "const B")
-	assertDepsByDeclPrefix(t, entries, "const B")
+	assertHasDeclPrefix(t, entries, "let A")
+	assertHasDeclPrefix(t, entries, "let B")
+	assertDepsByDeclPrefix(t, entries, "let A")
+	assertDepsByDeclPrefix(t, entries, "let B", "let A")
 }
 
 func TestParseEntriesFromString_OptionalAndRestParamsAreLocalBindings(t *testing.T) {

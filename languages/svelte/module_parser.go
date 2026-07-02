@@ -13,7 +13,6 @@ import (
 )
 
 var identifierPattern = regexp.MustCompile(`[A-Za-z_$][A-Za-z0-9_$]*`)
-var propsDestructureLetPattern = regexp.MustCompile(`(?s)\blet(\s*\{[^}]+\}\s*=\s*\$props(?:\s*<[^>]*>)?\s*\(\s*\)\s*;?)`)
 
 var keywordSet = map[string]struct{}{
 	"as": {}, "await": {}, "break": {}, "case": {}, "catch": {}, "class": {}, "const": {}, "continue": {},
@@ -66,8 +65,7 @@ func buildEntriesFromScriptBlocks(blocks []scriptBlock) (entryBuildResult, error
 			continue
 		}
 
-		normalizedSource := normalizeScriptForTypeScript(block.source)
-		parsed, err := typescript.ParseEntries(normalizedSource)
+		parsed, err := typescript.ParseEntries(block.source)
 		if err != nil {
 			return entryBuildResult{}, fmt.Errorf("error parsing <script> block: %w", err)
 		}
@@ -127,13 +125,6 @@ func buildEntriesFromScriptBlocks(blocks []scriptBlock) (entryBuildResult, error
 	}, nil
 }
 
-func normalizeScriptForTypeScript(src string) string {
-	if strings.TrimSpace(src) == "" {
-		return src
-	}
-	return propsDestructureLetPattern.ReplaceAllString(src, "const$1")
-}
-
 func declarationName(decl string) string {
 	parts := strings.Fields(strings.TrimSpace(decl))
 	if len(parts) < 2 {
@@ -188,7 +179,7 @@ func extractTemplateEntries(root *tree_sitter.Node, code []byte, nameToID map[st
 		nextID:   startID,
 		entries:  make([]core.Entry, 0),
 	}
-	collector.visit(root, newEmptyScopeState())
+	collector.visit(root, newEmptyScopeState(), 0)
 	return collector.entries
 }
 
@@ -199,7 +190,7 @@ type templateCollector struct {
 	entries  []core.Entry
 }
 
-func (c *templateCollector) visit(node *tree_sitter.Node, scope scopeState) scopeState {
+func (c *templateCollector) visit(node *tree_sitter.Node, scope scopeState, parentElementID int) scopeState {
 	if node == nil {
 		return scope
 	}
@@ -207,17 +198,19 @@ func (c *templateCollector) visit(node *tree_sitter.Node, scope scopeState) scop
 	switch node.Kind() {
 	case "script_element", "style_element":
 		return scope
-	case "start_tag", "self_closing_tag":
-		c.collectElementNode(node, scope)
+	case "self_closing_tag":
+		c.collectElementNode(node, scope, parentElementID)
 		return scope
+	case "element":
+		return c.visitElementNode(node, scope, parentElementID)
 	case "if_statement":
-		c.visitIfStatement(node, scope)
+		c.visitIfStatement(node, scope, parentElementID)
 		return scope
 	case "each_statement":
-		c.visitEachStatement(node, scope)
+		c.visitEachStatement(node, scope, parentElementID)
 		return scope
 	case "await_statement":
-		c.visitAwaitStatement(node, scope)
+		c.visitAwaitStatement(node, scope, parentElementID)
 		return scope
 	case "const_tag":
 		return c.visitConstTag(node, scope)
@@ -233,12 +226,39 @@ func (c *templateCollector) visit(node *tree_sitter.Node, scope scopeState) scop
 
 	currentScope := scope
 	for i := uint(0); i < node.NamedChildCount(); i++ {
-		currentScope = c.visit(node.NamedChild(i), currentScope)
+		currentScope = c.visit(node.NamedChild(i), currentScope, parentElementID)
 	}
 	return currentScope
 }
 
-func (c *templateCollector) visitIfStatement(node *tree_sitter.Node, scope scopeState) {
+func (c *templateCollector) visitElementNode(node *tree_sitter.Node, scope scopeState, parentElementID int) scopeState {
+	if node == nil {
+		return scope
+	}
+
+	startTag := namedChildByKind(node, "start_tag")
+	currentElementID := parentElementID
+	if startTag != nil {
+		if createdID := c.collectElementNode(startTag, scope, parentElementID); createdID > 0 {
+			currentElementID = createdID
+		}
+	}
+
+	currentScope := scope
+	for i := uint(0); i < node.NamedChildCount(); i++ {
+		child := node.NamedChild(i)
+		if child == nil {
+			continue
+		}
+		if child.Kind() == "start_tag" || child.Kind() == "end_tag" {
+			continue
+		}
+		currentScope = c.visit(child, currentScope, currentElementID)
+	}
+	return currentScope
+}
+
+func (c *templateCollector) visitIfStatement(node *tree_sitter.Node, scope scopeState, parentElementID int) {
 	for i := uint(0); i < node.NamedChildCount(); i++ {
 		child := node.NamedChild(i)
 		if child == nil {
@@ -252,12 +272,12 @@ func (c *templateCollector) visitIfStatement(node *tree_sitter.Node, scope scope
 		case "if_end", "else_start":
 			continue
 		default:
-			c.visit(child, cloneScopeState(scope))
+			c.visit(child, cloneScopeState(scope), parentElementID)
 		}
 	}
 }
 
-func (c *templateCollector) visitEachStatement(node *tree_sitter.Node, scope scopeState) {
+func (c *templateCollector) visitEachStatement(node *tree_sitter.Node, scope scopeState, parentElementID int) {
 	eachStart := namedChildByKind(node, "each_start")
 	eachScope := cloneScopeState(scope)
 	if eachStart != nil {
@@ -283,14 +303,14 @@ func (c *templateCollector) visitEachStatement(node *tree_sitter.Node, scope sco
 		case "each_start", "each_end":
 			continue
 		case "else_block":
-			c.visitElseBlock(child, cloneScopeState(scope))
+			c.visitElseBlock(child, cloneScopeState(scope), parentElementID)
 		default:
-			eachScope = c.visit(child, eachScope)
+			eachScope = c.visit(child, eachScope, parentElementID)
 		}
 	}
 }
 
-func (c *templateCollector) visitAwaitStatement(node *tree_sitter.Node, scope scopeState) {
+func (c *templateCollector) visitAwaitStatement(node *tree_sitter.Node, scope scopeState, parentElementID int) {
 	for i := uint(0); i < node.NamedChildCount(); i++ {
 		child := node.NamedChild(i)
 		if child == nil {
@@ -302,18 +322,18 @@ func (c *templateCollector) visitAwaitStatement(node *tree_sitter.Node, scope sc
 			raw := namedChildByKind(child, "svelte_raw_text")
 			c.collectRawNode(raw, "await", child, scope)
 		case "then_block":
-			c.visitThenOrCatchBlock(child, scope, "then")
+			c.visitThenOrCatchBlock(child, scope, "then", parentElementID)
 		case "catch_block":
-			c.visitThenOrCatchBlock(child, scope, "catch")
+			c.visitThenOrCatchBlock(child, scope, "catch", parentElementID)
 		case "await_end":
 			continue
 		default:
-			c.visit(child, cloneScopeState(scope))
+			c.visit(child, cloneScopeState(scope), parentElementID)
 		}
 	}
 }
 
-func (c *templateCollector) visitThenOrCatchBlock(block *tree_sitter.Node, parentScope scopeState, label string) {
+func (c *templateCollector) visitThenOrCatchBlock(block *tree_sitter.Node, parentScope scopeState, label string, parentElementID int) {
 	startKind := "then_start"
 	if label == "catch" {
 		startKind = "catch_start"
@@ -333,18 +353,18 @@ func (c *templateCollector) visitThenOrCatchBlock(block *tree_sitter.Node, paren
 		if child == nil || child.Kind() == startKind {
 			continue
 		}
-		blockScope = c.visit(child, blockScope)
+		blockScope = c.visit(child, blockScope, parentElementID)
 	}
 }
 
-func (c *templateCollector) visitElseBlock(block *tree_sitter.Node, scope scopeState) {
+func (c *templateCollector) visitElseBlock(block *tree_sitter.Node, scope scopeState, parentElementID int) {
 	currentScope := scope
 	for i := uint(0); i < block.NamedChildCount(); i++ {
 		child := block.NamedChild(i)
 		if child == nil || child.Kind() == "else_start" {
 			continue
 		}
-		currentScope = c.visit(child, currentScope)
+		currentScope = c.visit(child, currentScope, parentElementID)
 	}
 }
 
@@ -401,7 +421,7 @@ func extractConstBindingNames(lhs string) []string {
 	return out
 }
 
-func (c *templateCollector) collectElementNode(node *tree_sitter.Node, scope scopeState) {
+func (c *templateCollector) collectElementNode(node *tree_sitter.Node, scope scopeState, parentElementID int) int {
 	depsSet := map[int]struct{}{}
 
 	tagName := nodeText(namedChildByKind(node, "tag_name"), c.code)
@@ -415,11 +435,15 @@ func (c *templateCollector) collectElementNode(node *tree_sitter.Node, scope sco
 		}
 	}
 
+	if parentElementID > 0 {
+		depsSet[parentElementID] = struct{}{}
+	}
+
 	deps := sortedDepIDs(depsSet)
 	if len(deps) == 0 {
-		return
+		return 0
 	}
-	c.addTemplateEntry(node, "element", deps)
+	return c.addTemplateEntry(node, "element", deps)
 }
 
 func (c *templateCollector) collectDepsInAttribute(attribute *tree_sitter.Node, scope scopeState) []int {
@@ -616,16 +640,18 @@ func sortedUniqueInts(ids []int) []int {
 	return append([]int(nil), uniq...)
 }
 
-func (c *templateCollector) addTemplateEntry(anchor *tree_sitter.Node, label string, deps []int) {
+func (c *templateCollector) addTemplateEntry(anchor *tree_sitter.Node, label string, deps []int) int {
 	if anchor == nil || len(deps) == 0 {
-		return
+		return 0
 	}
+	entryID := c.nextID
 	c.entries = append(c.entries, core.Entry{
-		Id:   c.nextID,
+		Id:   entryID,
 		Decl: "template " + label,
 		Line: int(anchor.StartPosition().Row) + 1,
 		Col:  int(anchor.StartPosition().Column) + 1,
 		Deps: deps,
 	})
 	c.nextID++
+	return entryID
 }

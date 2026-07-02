@@ -131,7 +131,7 @@ func (ctx *moduleParseContext) extractTopLevelDeclaration(node *tree_sitter.Node
 		ctx.appendImportDeclarations(node)
 		return
 	case "lexical_declaration":
-		ctx.appendConstDeclarations(node)
+		ctx.appendLexicalDeclarations(node)
 		return
 	}
 
@@ -261,8 +261,9 @@ func (ctx *moduleParseContext) childByKindOrField(node *tree_sitter.Node, fieldN
 	return nil
 }
 
-func (ctx *moduleParseContext) appendConstDeclarations(node *tree_sitter.Node) {
-	if !ctx.isConstLexicalDeclaration(node) {
+func (ctx *moduleParseContext) appendLexicalDeclarations(node *tree_sitter.Node) {
+	declKeyword, ok := ctx.lexicalDeclarationKeyword(node)
+	if !ok {
 		return
 	}
 
@@ -271,18 +272,27 @@ func (ctx *moduleParseContext) appendConstDeclarations(node *tree_sitter.Node) {
 		if declarator == nil || declarator.Kind() != "variable_declarator" {
 			continue
 		}
-		ctx.appendConstDeclaratorDeclarations(declarator)
+		ctx.appendLexicalDeclaratorDeclarations(declarator, declKeyword)
 	}
 }
 
-func (ctx *moduleParseContext) isConstLexicalDeclaration(node *tree_sitter.Node) bool {
+func (ctx *moduleParseContext) lexicalDeclarationKeyword(node *tree_sitter.Node) (string, bool) {
 	if node == nil || node.Kind() != "lexical_declaration" {
-		return false
+		return "", false
 	}
-	return strings.HasPrefix(strings.TrimSpace(node.Utf8Text(ctx.code)), "const")
+
+	raw := strings.TrimSpace(node.Utf8Text(ctx.code))
+	switch {
+	case strings.HasPrefix(raw, "const"):
+		return "const", true
+	case strings.HasPrefix(raw, "let"):
+		return "let", true
+	default:
+		return "", false
+	}
 }
 
-func (ctx *moduleParseContext) appendConstDeclaratorDeclarations(declarator *tree_sitter.Node) {
+func (ctx *moduleParseContext) appendLexicalDeclaratorDeclarations(declarator *tree_sitter.Node, declKeyword string) {
 	nameNode := declarator.ChildByFieldName("name")
 	if nameNode == nil {
 		return
@@ -296,7 +306,7 @@ func (ctx *moduleParseContext) appendConstDeclaratorDeclarations(declarator *tre
 		ctx.decls = append(ctx.decls, declaration{
 			id:    ctx.nextID,
 			name:  name,
-			decl:  "const " + name,
+			decl:  declKeyword + " " + name,
 			line:  int(declarator.StartPosition().Row) + 1,
 			col:   int(declarator.StartPosition().Column) + 1,
 			scope: declarator,
