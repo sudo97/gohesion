@@ -10,9 +10,24 @@ import (
 	"ts-cohesion/languages/typescript"
 
 	tree_sitter "github.com/tree-sitter/go-tree-sitter"
+	tree_sitter_typescript "github.com/tree-sitter/tree-sitter-typescript/bindings/go"
 )
 
 var identifierPattern = regexp.MustCompile(`[A-Za-z_$][A-Za-z0-9_$]*`)
+
+type scriptHookSpec struct {
+	decl             string
+	includeCalleeDep bool
+}
+
+var scriptHookAllowlist = map[string]scriptHookSpec{
+	"onMount":      {decl: "hook onMount", includeCalleeDep: true},
+	"onDestroy":    {decl: "hook onDestroy", includeCalleeDep: true},
+	"beforeUpdate": {decl: "hook beforeUpdate", includeCalleeDep: true},
+	"afterUpdate":  {decl: "hook afterUpdate", includeCalleeDep: true},
+	"$effect":      {decl: "hook $effect", includeCalleeDep: false},
+	"$effect.pre":  {decl: "hook $effect.pre", includeCalleeDep: false},
+}
 
 var keywordSet = map[string]struct{}{
 	"as": {}, "await": {}, "break": {}, "case": {}, "catch": {}, "class": {}, "const": {}, "continue": {},
@@ -98,6 +113,24 @@ func buildEntriesFromScriptBlocks(blocks []scriptBlock) (entryBuildResult, error
 			sort.Ints(deps)
 			adjusted[i].Deps = deps
 		}
+
+		blockNameToID := map[string]int{}
+		for _, entry := range adjusted {
+			name := declarationName(entry.Decl)
+			if name == "" {
+				continue
+			}
+			if _, exists := blockNameToID[name]; !exists {
+				blockNameToID[name] = entry.Id
+			}
+		}
+
+		hookEntries, err := extractOnMountHookEntries(block.source, block.lineOffset, blockNameToID, nextID)
+		if err != nil {
+			return entryBuildResult{}, fmt.Errorf("error extracting script hooks: %w", err)
+		}
+		nextID += len(hookEntries)
+		adjusted = append(adjusted, hookEntries...)
 
 		entries = append(entries, adjusted...)
 
@@ -213,15 +246,15 @@ func (c *templateCollector) visit(node *tree_sitter.Node, scope scopeState, pare
 		c.visitAwaitStatement(node, scope, parentElementID)
 		return scope
 	case "const_tag":
-		return c.visitConstTag(node, scope)
+		return c.visitConstTag(node, scope, parentElementID)
 	case "expression":
-		c.collectRawTextExpression(node, "expr", scope)
+		c.collectRawTextExpression(node, "expr", scope, parentElementID)
 	case "render_tag":
-		c.collectRawTextExpression(node, "render", scope)
+		c.collectRawTextExpression(node, "render", scope, parentElementID)
 	case "html_tag":
-		c.collectRawTextExpression(node, "html", scope)
+		c.collectRawTextExpression(node, "html", scope, parentElementID)
 	case "debug_tag":
-		c.collectRawTextExpression(node, "debug", scope)
+		c.collectRawTextExpression(node, "debug", scope, parentElementID)
 	}
 
 	currentScope := scope
@@ -259,6 +292,7 @@ func (c *templateCollector) visitElementNode(node *tree_sitter.Node, scope scope
 }
 
 func (c *templateCollector) visitIfStatement(node *tree_sitter.Node, scope scopeState, parentElementID int) {
+	branchParentID := parentElementID
 	for i := uint(0); i < node.NamedChildCount(); i++ {
 		child := node.NamedChild(i)
 		if child == nil {
@@ -268,11 +302,16 @@ func (c *templateCollector) visitIfStatement(node *tree_sitter.Node, scope scope
 		switch child.Kind() {
 		case "if_start", "else_if_start":
 			condition := child.ChildByFieldName("condition")
-			c.collectRawNode(condition, "if", child, scope)
+			ifEntryID := c.collectRawNode(condition, "if", child, scope, parentElementID)
+			if ifEntryID > 0 {
+				branchParentID = ifEntryID
+			} else {
+				branchParentID = parentElementID
+			}
 		case "if_end", "else_start":
 			continue
 		default:
-			c.visit(child, cloneScopeState(scope), parentElementID)
+			c.visit(child, cloneScopeState(scope), branchParentID)
 		}
 	}
 }
@@ -280,9 +319,13 @@ func (c *templateCollector) visitIfStatement(node *tree_sitter.Node, scope scope
 func (c *templateCollector) visitEachStatement(node *tree_sitter.Node, scope scopeState, parentElementID int) {
 	eachStart := namedChildByKind(node, "each_start")
 	eachScope := cloneScopeState(scope)
+	eachParentID := parentElementID
 	if eachStart != nil {
 		identifier := eachStart.ChildByFieldName("identifier")
-		c.collectRawNode(identifier, "each", eachStart, scope)
+		eachEntryID := c.collectRawNode(identifier, "each", eachStart, scope, parentElementID)
+		if eachEntryID > 0 {
+			eachParentID = eachEntryID
+		}
 		iterableDeps := c.resolveDeps(nodeText(identifier, c.code), scope)
 
 		parameter := eachStart.ChildByFieldName("parameter")
@@ -303,14 +346,15 @@ func (c *templateCollector) visitEachStatement(node *tree_sitter.Node, scope sco
 		case "each_start", "each_end":
 			continue
 		case "else_block":
-			c.visitElseBlock(child, cloneScopeState(scope), parentElementID)
+			c.visitElseBlock(child, cloneScopeState(scope), eachParentID)
 		default:
-			eachScope = c.visit(child, eachScope, parentElementID)
+			eachScope = c.visit(child, eachScope, eachParentID)
 		}
 	}
 }
 
 func (c *templateCollector) visitAwaitStatement(node *tree_sitter.Node, scope scopeState, parentElementID int) {
+	awaitParentID := parentElementID
 	for i := uint(0); i < node.NamedChildCount(); i++ {
 		child := node.NamedChild(i)
 		if child == nil {
@@ -320,15 +364,18 @@ func (c *templateCollector) visitAwaitStatement(node *tree_sitter.Node, scope sc
 		switch child.Kind() {
 		case "await_start":
 			raw := namedChildByKind(child, "svelte_raw_text")
-			c.collectRawNode(raw, "await", child, scope)
+			awaitEntryID := c.collectRawNode(raw, "await", child, scope, parentElementID)
+			if awaitEntryID > 0 {
+				awaitParentID = awaitEntryID
+			}
 		case "then_block":
-			c.visitThenOrCatchBlock(child, scope, "then", parentElementID)
+			c.visitThenOrCatchBlock(child, scope, "then", awaitParentID)
 		case "catch_block":
-			c.visitThenOrCatchBlock(child, scope, "catch", parentElementID)
+			c.visitThenOrCatchBlock(child, scope, "catch", awaitParentID)
 		case "await_end":
 			continue
 		default:
-			c.visit(child, cloneScopeState(scope), parentElementID)
+			c.visit(child, cloneScopeState(scope), awaitParentID)
 		}
 	}
 }
@@ -368,7 +415,7 @@ func (c *templateCollector) visitElseBlock(block *tree_sitter.Node, scope scopeS
 	}
 }
 
-func (c *templateCollector) visitConstTag(node *tree_sitter.Node, scope scopeState) scopeState {
+func (c *templateCollector) visitConstTag(node *tree_sitter.Node, scope scopeState, parentElementID int) scopeState {
 	updatedScope := cloneScopeState(scope)
 	rawNode := namedChildByKind(node, "svelte_raw_text")
 	raw := nodeText(rawNode, c.code)
@@ -378,11 +425,12 @@ func (c *templateCollector) visitConstTag(node *tree_sitter.Node, scope scopeSta
 
 	lhs, rhs, ok := splitConstAssignment(raw)
 	if !ok {
-		c.collectRawNode(rawNode, "const", node, scope)
+		c.collectRawNode(rawNode, "const", node, scope, parentElementID)
 		return updatedScope
 	}
 
 	rhsDeps := c.resolveDeps(rhs, scope)
+	rhsDeps = depsWithParent(rhsDeps, parentElementID)
 	if len(rhsDeps) > 0 {
 		c.addTemplateEntry(node, "const", rhsDeps)
 	}
@@ -452,12 +500,20 @@ func (c *templateCollector) collectDepsInAttribute(attribute *tree_sitter.Node, 
 	}
 	depsSet := map[int]struct{}{}
 	walkNamedNodes(attribute, func(n *tree_sitter.Node) {
-		if n == nil || n.Kind() != "expression" {
+		if n == nil {
 			return
 		}
-		raw := nodeText(namedChildByKind(n, "svelte_raw_text"), c.code)
-		for _, dep := range c.resolveDeps(raw, scope) {
-			depsSet[dep] = struct{}{}
+		switch n.Kind() {
+		case "expression":
+			raw := nodeText(namedChildByKind(n, "svelte_raw_text"), c.code)
+			for _, dep := range c.resolveDeps(raw, scope) {
+				depsSet[dep] = struct{}{}
+			}
+		case "attribute_name":
+			raw := nodeText(namedChildByKind(n, "svelte_raw_text"), c.code)
+			for _, dep := range c.resolveDeps(raw, scope) {
+				depsSet[dep] = struct{}{}
+			}
 		}
 	})
 	return sortedDepIDs(depsSet)
@@ -493,21 +549,22 @@ func (c *templateCollector) resolveIdentifierRef(ref string, scope scopeState) [
 	return nil
 }
 
-func (c *templateCollector) collectRawTextExpression(node *tree_sitter.Node, label string, scope scopeState) {
+func (c *templateCollector) collectRawTextExpression(node *tree_sitter.Node, label string, scope scopeState, parentElementID int) {
 	raw := namedChildByKind(node, "svelte_raw_text")
-	c.collectRawNode(raw, label, node, scope)
+	c.collectRawNode(raw, label, node, scope, parentElementID)
 }
 
-func (c *templateCollector) collectRawNode(rawNode *tree_sitter.Node, label string, anchor *tree_sitter.Node, scope scopeState) {
+func (c *templateCollector) collectRawNode(rawNode *tree_sitter.Node, label string, anchor *tree_sitter.Node, scope scopeState, parentElementID int) int {
 	raw := nodeText(rawNode, c.code)
 	if raw == "" {
-		return
+		return 0
 	}
 	deps := c.resolveDeps(raw, scope)
+	deps = depsWithParent(deps, parentElementID)
 	if len(deps) == 0 {
-		return
+		return 0
 	}
-	c.addTemplateEntry(anchor, label, deps)
+	return c.addTemplateEntry(anchor, label, deps)
 }
 
 func (c *templateCollector) resolveDeps(raw string, scope scopeState) []int {
@@ -581,6 +638,292 @@ func (c *templateCollector) resolveDeps(raw string, scope scopeState) []int {
 	return deps
 }
 
+func extractOnMountHookEntries(scriptSource string, lineOffset int, nameToID map[string]int, startID int) ([]core.Entry, error) {
+	if strings.TrimSpace(scriptSource) == "" {
+		return nil, nil
+	}
+
+	code := []byte(scriptSource)
+	parser := tree_sitter.NewParser()
+	defer parser.Close()
+
+	if err := parser.SetLanguage(tree_sitter.NewLanguage(tree_sitter_typescript.LanguageTSX())); err != nil {
+		return nil, err
+	}
+
+	tree := parser.Parse(code, nil)
+	if tree == nil {
+		return nil, fmt.Errorf("failed to parse script source for hooks")
+	}
+	defer tree.Close()
+
+	root := tree.RootNode()
+	if root == nil {
+		return nil, fmt.Errorf("parsed script tree has no root")
+	}
+
+	hookEntries := make([]core.Entry, 0)
+	nextID := startID
+
+	for _, call := range topLevelCallExpressions(root) {
+		hookName, hookDecl, includeCalleeDep, ok := scriptHookCallInfo(call, code)
+		if !ok {
+			continue
+		}
+
+		callback := firstCallbackArgument(call)
+		if callback == nil {
+			continue
+		}
+
+		depsSet := map[int]struct{}{}
+		if includeCalleeDep {
+			if hookImportID, exists := nameToID[hookName]; exists {
+				depsSet[hookImportID] = struct{}{}
+			}
+		}
+
+		for _, depID := range callbackDeps(callback, code, nameToID) {
+			depsSet[depID] = struct{}{}
+		}
+
+		deps := sortedDepIDs(depsSet)
+		if len(deps) == 0 {
+			continue
+		}
+
+		hookEntries = append(hookEntries, core.Entry{
+			Id:   nextID,
+			Decl: hookDecl,
+			Line: lineOffset + int(call.StartPosition().Row) + 1,
+			Col:  int(call.StartPosition().Column) + 1,
+			Deps: deps,
+		})
+		nextID++
+	}
+
+	return hookEntries, nil
+}
+
+func topLevelCallExpressions(root *tree_sitter.Node) []*tree_sitter.Node {
+	calls := make([]*tree_sitter.Node, 0)
+	if root == nil {
+		return calls
+	}
+
+	for i := uint(0); i < root.NamedChildCount(); i++ {
+		node := root.NamedChild(i)
+		if node == nil {
+			continue
+		}
+		if call := callExpressionFromTopLevelNode(node); call != nil {
+			calls = append(calls, call)
+		}
+	}
+	return calls
+}
+
+func callExpressionFromTopLevelNode(node *tree_sitter.Node) *tree_sitter.Node {
+	if node == nil {
+		return nil
+	}
+
+	switch node.Kind() {
+	case "expression_statement":
+		if expr := node.ChildByFieldName("expression"); expr != nil && expr.Kind() == "call_expression" {
+			return expr
+		}
+		for i := uint(0); i < node.NamedChildCount(); i++ {
+			child := node.NamedChild(i)
+			if child != nil && child.Kind() == "call_expression" {
+				return child
+			}
+		}
+	case "call_expression":
+		return node
+	case "export_statement":
+		for i := uint(0); i < node.NamedChildCount(); i++ {
+			if call := callExpressionFromTopLevelNode(node.NamedChild(i)); call != nil {
+				return call
+			}
+		}
+	}
+
+	return nil
+}
+
+func scriptHookCallInfo(callExpr *tree_sitter.Node, code []byte) (hookName string, hookDecl string, includeCalleeDep bool, ok bool) {
+	if callExpr == nil || callExpr.Kind() != "call_expression" {
+		return "", "", false, false
+	}
+	callee := callExpr.ChildByFieldName("function")
+	if callee == nil {
+		return "", "", false, false
+	}
+
+	calleeText := strings.TrimSpace(callee.Utf8Text(code))
+	spec, ok := scriptHookAllowlist[calleeText]
+	if !ok {
+		return "", "", false, false
+	}
+	return calleeText, spec.decl, spec.includeCalleeDep, true
+}
+
+func firstCallbackArgument(callExpr *tree_sitter.Node) *tree_sitter.Node {
+	if callExpr == nil {
+		return nil
+	}
+	args := callExpr.ChildByFieldName("arguments")
+	if args == nil {
+		return nil
+	}
+	for i := uint(0); i < args.NamedChildCount(); i++ {
+		child := args.NamedChild(i)
+		if child == nil {
+			continue
+		}
+		switch child.Kind() {
+		case "arrow_function", "function", "identifier", "member_expression":
+			return child
+		}
+	}
+	return nil
+}
+
+func callbackDeps(callback *tree_sitter.Node, code []byte, nameToID map[string]int) []int {
+	refs := collectIdentifierNames(callback, code)
+	locals := collectLocalBindings(callback, code)
+
+	depsSet := map[int]struct{}{}
+	for _, ref := range refs {
+		if _, isLocal := locals[ref]; isLocal {
+			continue
+		}
+		depID, ok := nameToID[ref]
+		if !ok {
+			continue
+		}
+		depsSet[depID] = struct{}{}
+	}
+	return sortedDepIDs(depsSet)
+}
+
+func collectIdentifierNames(root *tree_sitter.Node, code []byte) []string {
+	if root == nil {
+		return nil
+	}
+	seen := map[string]struct{}{}
+	out := make([]string, 0)
+	walkNamedNodes(root, func(node *tree_sitter.Node) {
+		if node == nil || node.Kind() != "identifier" {
+			return
+		}
+		name := strings.TrimSpace(node.Utf8Text(code))
+		if name == "" {
+			return
+		}
+		if _, exists := seen[name]; exists {
+			return
+		}
+		seen[name] = struct{}{}
+		out = append(out, name)
+	})
+	return out
+}
+
+func collectLocalBindings(root *tree_sitter.Node, code []byte) map[string]struct{} {
+	locals := map[string]struct{}{}
+	if root == nil {
+		return locals
+	}
+
+	walkNamedNodes(root, func(node *tree_sitter.Node) {
+		if node == nil {
+			return
+		}
+		switch node.Kind() {
+		case "variable_declarator":
+			addBindingNames(locals, node.ChildByFieldName("name"), code)
+		case "function_declaration":
+			addBindingNames(locals, node.ChildByFieldName("name"), code)
+		case "catch_clause":
+			addBindingNames(locals, node.ChildByFieldName("parameter"), code)
+		}
+		if isFunctionLikeNode(node.Kind()) {
+			addFunctionParameterBindings(locals, node, code)
+		}
+	})
+
+	return locals
+}
+
+func isFunctionLikeNode(kind string) bool {
+	switch kind {
+	case "function_declaration", "function", "arrow_function", "generator_function", "method_definition":
+		return true
+	default:
+		return false
+	}
+}
+
+func addFunctionParameterBindings(dst map[string]struct{}, fn *tree_sitter.Node, code []byte) {
+	if fn == nil {
+		return
+	}
+	if params := fn.ChildByFieldName("parameters"); params != nil {
+		for i := uint(0); i < params.NamedChildCount(); i++ {
+			param := params.NamedChild(i)
+			if param == nil {
+				continue
+			}
+			if pattern := param.ChildByFieldName("pattern"); pattern != nil {
+				addBindingNames(dst, pattern, code)
+				continue
+			}
+			if name := param.ChildByFieldName("name"); name != nil {
+				addBindingNames(dst, name, code)
+				continue
+			}
+			addBindingNames(dst, param, code)
+		}
+	}
+	if singleParam := fn.ChildByFieldName("parameter"); singleParam != nil {
+		addBindingNames(dst, singleParam, code)
+	}
+}
+
+func addBindingNames(dst map[string]struct{}, root *tree_sitter.Node, code []byte) {
+	for _, name := range collectBindingIdentifiers(root, code) {
+		dst[name] = struct{}{}
+	}
+}
+
+func collectBindingIdentifiers(root *tree_sitter.Node, code []byte) []string {
+	if root == nil {
+		return nil
+	}
+	seen := map[string]struct{}{}
+	out := make([]string, 0)
+	walkNamedNodes(root, func(node *tree_sitter.Node) {
+		if node == nil {
+			return
+		}
+		if node.Kind() != "identifier" && node.Kind() != "shorthand_property_identifier_pattern" {
+			return
+		}
+		name := strings.TrimSpace(node.Utf8Text(code))
+		if name == "" {
+			return
+		}
+		if _, exists := seen[name]; exists {
+			return
+		}
+		seen[name] = struct{}{}
+		out = append(out, name)
+	})
+	return out
+}
+
 func referenceCandidates(ref string) []string {
 	ref = strings.TrimSpace(ref)
 	if ref == "" {
@@ -609,6 +952,17 @@ func extractIdentifiers(raw string) []string {
 		out = append(out, m)
 	}
 	return out
+}
+
+func depsWithParent(deps []int, parentID int) []int {
+	if parentID <= 0 {
+		return deps
+	}
+	set := map[int]struct{}{parentID: {}}
+	for _, dep := range deps {
+		set[dep] = struct{}{}
+	}
+	return sortedDepIDs(set)
 }
 
 func sortedDepIDs(set map[int]struct{}) []int {

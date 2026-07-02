@@ -280,6 +280,209 @@ func TestParseEntries_CustomComponentDeepNesting_IsConnected(t *testing.T) {
 	}
 }
 
+func TestParseEntries_IfConditionConnectsToRenderedChildElement(t *testing.T) {
+	src := `
+	<script lang="ts">
+	  import Component from './Component.svelte';
+	  const flag = true;
+	  const value1 = 123;
+	</script>
+
+	{#if flag}
+	  <Component prop1={value1} />
+	{/if}
+	`
+
+	entries, err := ParseEntries(src)
+	if err != nil {
+		t.Fatalf("parse failed: %v", err)
+	}
+
+	islands := core.GroupIslands(entries)
+	if len(islands) != 1 {
+		t.Fatalf("expected 1 island for if-gated rendered child, got %d", len(islands))
+	}
+}
+
+func TestParseEntries_OnMountConnectsToCallbackDependencies(t *testing.T) {
+	src := `
+	<script lang="ts">
+	  import { onMount } from 'svelte';
+	  const value = 1;
+	  const load = () => value + 1;
+
+	  onMount(() => {
+	    load();
+	  });
+	</script>
+	`
+
+	entries, err := ParseEntries(src)
+	if err != nil {
+		t.Fatalf("parse failed: %v", err)
+	}
+
+	assertHasDeclPrefix(t, entries, "import onMount")
+	assertHasDeclPrefix(t, entries, "const value")
+	assertHasDeclPrefix(t, entries, "const load")
+	assertHasDeclPrefix(t, entries, "hook onMount")
+
+	assertEntryDependsOnDeclPrefix(t, entries, "hook onMount", "import onMount")
+	assertEntryDependsOnDeclPrefix(t, entries, "hook onMount", "const load")
+
+	islands := core.GroupIslands(entries)
+	if len(islands) != 1 {
+		t.Fatalf("expected 1 island when onMount callback uses module symbols, got %d", len(islands))
+	}
+}
+
+func TestParseEntries_AllowlistedLifecycleHooks_CanUseNamedCallback(t *testing.T) {
+	src := `
+	<script lang="ts">
+	  import { onMount, onDestroy, beforeUpdate, afterUpdate } from 'svelte';
+	  const value = 1;
+
+	  const setup = () => {
+	    console.log(value);
+	  };
+
+	  onMount(setup);
+	  onDestroy(setup);
+	  beforeUpdate(setup);
+	  afterUpdate(setup);
+	</script>
+	`
+
+	entries, err := ParseEntries(src)
+	if err != nil {
+		t.Fatalf("parse failed: %v", err)
+	}
+
+	assertHasDeclPrefix(t, entries, "const setup")
+	assertHasDeclPrefix(t, entries, "hook onMount")
+	assertHasDeclPrefix(t, entries, "hook onDestroy")
+	assertHasDeclPrefix(t, entries, "hook beforeUpdate")
+	assertHasDeclPrefix(t, entries, "hook afterUpdate")
+
+	assertEntryDependsOnDeclPrefix(t, entries, "hook onMount", "const setup")
+	assertEntryDependsOnDeclPrefix(t, entries, "hook onDestroy", "const setup")
+	assertEntryDependsOnDeclPrefix(t, entries, "hook beforeUpdate", "const setup")
+	assertEntryDependsOnDeclPrefix(t, entries, "hook afterUpdate", "const setup")
+}
+
+func TestParseEntries_AllowlistedLifecycleHooks_ConnectToCallbackDependencies(t *testing.T) {
+	tests := []struct {
+		name string
+		hook string
+	}{
+		{name: "onDestroy", hook: "onDestroy"},
+		{name: "beforeUpdate", hook: "beforeUpdate"},
+		{name: "afterUpdate", hook: "afterUpdate"},
+	}
+
+	for _, tc := range tests {
+		t.Run(tc.name, func(t *testing.T) {
+			src := `
+			<script lang="ts">
+			  import { ` + tc.hook + ` } from 'svelte';
+			  const value = 1;
+
+			  ` + tc.hook + `(() => {
+			    console.log(value);
+			  });
+			</script>
+			`
+
+			entries, err := ParseEntries(src)
+			if err != nil {
+				t.Fatalf("parse failed: %v", err)
+			}
+
+			assertHasDeclPrefix(t, entries, "import "+tc.hook)
+			assertHasDeclPrefix(t, entries, "const value")
+			assertHasDeclPrefix(t, entries, "hook "+tc.hook)
+			assertEntryDependsOnDeclPrefix(t, entries, "hook "+tc.hook, "import "+tc.hook)
+			assertEntryDependsOnDeclPrefix(t, entries, "hook "+tc.hook, "const value")
+		})
+	}
+}
+
+func TestParseEntries_NonAllowlistedCallbacksDoNotProduceHookEntries(t *testing.T) {
+	src := `
+	<script lang="ts">
+	  const value = 1;
+	  register(() => {
+	    console.log(value);
+	  });
+	</script>
+	`
+
+	entries, err := ParseEntries(src)
+	if err != nil {
+		t.Fatalf("parse failed: %v", err)
+	}
+
+	assertHasDeclPrefix(t, entries, "const value")
+	assertNoDeclPrefix(t, entries, "hook register")
+}
+
+func TestParseEntries_EffectRuneConnectsToCallbackDependencies(t *testing.T) {
+	src := `
+	<script lang="ts">
+	  let x = $state(1);
+	  let y = $state(2);
+
+	  $effect(() => {
+	    console.llg(x + y);
+	  });
+	</script>
+	`
+
+	entries, err := ParseEntries(src)
+	if err != nil {
+		t.Fatalf("parse failed: %v", err)
+	}
+
+	assertHasDeclPrefix(t, entries, "let x")
+	assertHasDeclPrefix(t, entries, "let y")
+	assertHasDeclPrefix(t, entries, "hook $effect")
+
+	assertEntryDependsOnDeclPrefix(t, entries, "hook $effect", "let x")
+	assertEntryDependsOnDeclPrefix(t, entries, "hook $effect", "let y")
+
+	islands := core.GroupIslands(entries)
+	if len(islands) != 1 {
+		t.Fatalf("expected 1 island when $effect callback uses module symbols, got %d", len(islands))
+	}
+}
+
+func TestParseEntries_ShortPropSyntaxConnectsAllShorthandPropsToRenderedElement(t *testing.T) {
+	src := `
+	<script lang="ts">
+	  import AddressForm from './AddressForm.svelte';
+	  let mapKey = 'abc';
+	  const wizard = { state: { step: 'address' } };
+	</script>
+
+	{#if wizard.state.step === 'address'}
+	  <AddressForm {wizard} {mapKey} />
+	{/if}
+	`
+
+	entries, err := ParseEntries(src)
+	if err != nil {
+		t.Fatalf("parse failed: %v", err)
+	}
+
+	assertTemplateDependsOnDeclPrefix(t, entries, "const wizard")
+	assertTemplateDependsOnDeclPrefix(t, entries, "let mapKey")
+
+	islands := core.GroupIslands(entries)
+	if len(islands) != 1 {
+		t.Fatalf("expected 1 island for shorthand props on same element, got %d", len(islands))
+	}
+}
+
 func TestParseEntries_JobListComponent_StaysConnectedAsSingleIsland(t *testing.T) {
 	src := `
 	<script lang="ts">
@@ -327,6 +530,15 @@ func TestParseEntries_JobListComponent_StaysConnectedAsSingleIsland(t *testing.T
 func assertHasDeclPrefix(t *testing.T, entries []core.Entry, prefix string) {
 	t.Helper()
 	_ = findEntryByDeclPrefix(t, entries, prefix)
+}
+
+func assertNoDeclPrefix(t *testing.T, entries []core.Entry, prefix string) {
+	t.Helper()
+	for _, entry := range entries {
+		if matchesDeclPrefix(entry.Decl, prefix) {
+			t.Fatalf("did not expect declaration with prefix %q; entries: %#v", prefix, entries)
+		}
+	}
 }
 
 func findEntryByDeclPrefix(t *testing.T, entries []core.Entry, prefix string) core.Entry {
