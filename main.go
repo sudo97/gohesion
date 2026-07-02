@@ -70,6 +70,12 @@ type cliOptions struct {
 	path        string
 }
 
+type reportOptions struct {
+	maxCut     int
+	minCluster int
+	registry   *frontend.Registry
+}
+
 type usageError struct {
 	message   string
 	showUsage bool
@@ -85,47 +91,58 @@ func main() {
 		handleUsageError(err)
 	}
 
+	if err := runWithOptions(opts); err != nil {
+		fmt.Fprintf(os.Stderr, "%v\n", err)
+		os.Exit(1)
+	}
+}
+
+func runWithOptions(opts cliOptions) error {
 	registry, err := newDefaultFrontendRegistry()
 	if err != nil {
-		fmt.Fprintf(os.Stderr, "error initializing language frontends: %v\n", err)
-		os.Exit(1)
+		return fmt.Errorf("error initializing language frontends: %w", err)
 	}
 
 	inputInfo, err := os.Stat(opts.path)
 	if err != nil {
-		fmt.Fprintf(os.Stderr, "error reading input path: %v\n", err)
-		os.Exit(1)
+		return fmt.Errorf("error reading input path: %w", err)
 	}
 
 	if inputInfo.IsDir() {
-		summary, err := generateDirectoryReport(opts.path, opts.reportOut, opts.maxCut, opts.minCluster, registry)
-		if err != nil {
-			fmt.Fprintf(os.Stderr, "%v\n", err)
-			os.Exit(1)
-		}
-		if summary.ReportPath == "stdout" {
-			fmt.Fprintf(os.Stderr, "Done. Processed %d supported source files (%d failed). Report written to: stdout\n", summary.Processed, summary.Failed)
-		} else {
-			fmt.Fprintf(os.Stderr, "Done. Processed %d supported source files (%d failed). Report written to: %s\n", summary.Processed, summary.Failed, summary.ReportPath)
-		}
-		return
+		return runDirectoryMode(opts, registry)
+	}
+	return runSingleFileMode(opts, registry)
+}
+
+func runDirectoryMode(opts cliOptions, registry *frontend.Registry) error {
+	summary, err := generateDirectoryReport(opts.path, opts.reportOut, reportOptions{
+		maxCut:     opts.maxCut,
+		minCluster: opts.minCluster,
+		registry:   registry,
+	})
+	if err != nil {
+		return err
 	}
 
+	fmt.Fprintf(os.Stderr, "Done. Processed %d supported source files (%d failed). Report written to: %s\n", summary.Processed, summary.Failed, summary.ReportPath)
+	return nil
+}
+
+func runSingleFileMode(opts cliOptions, registry *frontend.Registry) error {
 	result, err := analyzeFile(opts.path, opts.maxCut, opts.minCluster, registry)
 	if err != nil {
-		fmt.Fprintf(os.Stderr, "%v\n", err)
-		os.Exit(1)
+		return err
 	}
 
 	if opts.jsonOut {
 		if err := writeJSON(result); err != nil {
-			fmt.Fprintf(os.Stderr, "error writing json: %v\n", err)
-			os.Exit(1)
+			return fmt.Errorf("error writing json: %w", err)
 		}
-		return
+		return nil
 	}
 
 	printAsciiReport(opts.path, result, opts.tableMaxCol)
+	return nil
 }
 
 func parseCLIOptions() (cliOptions, error) {
@@ -251,7 +268,7 @@ type reportSummary struct {
 	ReportPath string
 }
 
-func generateDirectoryReport(inputDir string, reportOut string, maxCut int, minCluster int, registry *frontend.Registry) (reportSummary, error) {
+func generateDirectoryReport(inputDir string, reportOut string, opts reportOptions) (reportSummary, error) {
 	targetDir, err := filepath.Abs(inputDir)
 	if err != nil {
 		return reportSummary{}, fmt.Errorf("error resolving input directory: %w", err)
@@ -263,7 +280,7 @@ func generateDirectoryReport(inputDir string, reportOut string, maxCut int, minC
 	}
 	defer closeFn()
 
-	files, err := collectSupportedFiles(targetDir, registry)
+	files, err := collectSupportedFiles(targetDir, opts.registry)
 	if err != nil {
 		return reportSummary{}, fmt.Errorf("error collecting source files: %w", err)
 	}
@@ -273,27 +290,8 @@ func generateDirectoryReport(inputDir string, reportOut string, maxCut int, minC
 	}
 
 	summary := reportSummary{Processed: len(files), ReportPath: reportLabel}
-
-	for _, filePath := range files {
-		if err := writeReportFileHeader(writer, filePath); err != nil {
-			return reportSummary{}, err
-		}
-
-		result, err := analyzeFile(filePath, maxCut, minCluster, registry)
-		if err != nil {
-			summary.Failed++
-			if writeErr := writeReportFileError(writer, filePath, err); writeErr != nil {
-				return reportSummary{}, writeErr
-			}
-			continue
-		}
-
-		if err := writeJSONTo(writer, result); err != nil {
-			return reportSummary{}, fmt.Errorf("error writing report json for %q: %w", filePath, err)
-		}
-		if _, err := io.WriteString(writer, "\n"); err != nil {
-			return reportSummary{}, fmt.Errorf("error finalizing report section for %q: %w", filePath, err)
-		}
+	if err := writeDirectoryReportSections(writer, files, opts, &summary); err != nil {
+		return reportSummary{}, err
 	}
 
 	if len(files) == 0 {
@@ -303,6 +301,42 @@ func generateDirectoryReport(inputDir string, reportOut string, maxCut int, minC
 	}
 
 	return summary, nil
+}
+
+func writeDirectoryReportSections(writer io.Writer, files []string, opts reportOptions, summary *reportSummary) error {
+	for _, filePath := range files {
+		failed, err := writeReportSectionForFile(writer, filePath, opts)
+		if err != nil {
+			return err
+		}
+		if failed {
+			summary.Failed++
+		}
+	}
+	return nil
+}
+
+func writeReportSectionForFile(writer io.Writer, filePath string, opts reportOptions) (bool, error) {
+	if err := writeReportFileHeader(writer, filePath); err != nil {
+		return false, err
+	}
+
+	result, err := analyzeFile(filePath, opts.maxCut, opts.minCluster, opts.registry)
+	if err != nil {
+		if writeErr := writeReportFileError(writer, filePath, err); writeErr != nil {
+			return true, writeErr
+		}
+		return true, nil
+	}
+
+	if err := writeJSONTo(writer, result); err != nil {
+		return false, fmt.Errorf("error writing report json for %q: %w", filePath, err)
+	}
+	if _, err := io.WriteString(writer, "\n"); err != nil {
+		return false, fmt.Errorf("error finalizing report section for %q: %w", filePath, err)
+	}
+
+	return false, nil
 }
 
 func collectSupportedFiles(dir string, registry *frontend.Registry) ([]string, error) {

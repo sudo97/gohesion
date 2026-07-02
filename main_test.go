@@ -23,7 +23,11 @@ func TestGenerateDirectoryReport_WritesCombinedReportForSupportedFiles(t *testin
 	reportPath := filepath.Join(root, "combined-report.txt")
 	registry := mustNewDefaultFrontendRegistry(t)
 
-	summary, err := generateDirectoryReport(root, reportPath, 2, 1, registry)
+	summary, err := generateDirectoryReport(root, reportPath, reportOptions{
+		maxCut:     2,
+		minCluster: 1,
+		registry:   registry,
+	})
 	if err != nil {
 		t.Fatalf("generateDirectoryReport failed: %v", err)
 	}
@@ -68,7 +72,11 @@ func TestGenerateDirectoryReport_NoSupportedFiles_WritesEmptyMessage(t *testing.
 	reportPath := filepath.Join(root, "report.txt")
 	registry := mustNewDefaultFrontendRegistry(t)
 
-	summary, err := generateDirectoryReport(root, reportPath, 2, 1, registry)
+	summary, err := generateDirectoryReport(root, reportPath, reportOptions{
+		maxCut:     2,
+		minCluster: 1,
+		registry:   registry,
+	})
 	if err != nil {
 		t.Fatalf("generateDirectoryReport failed: %v", err)
 	}
