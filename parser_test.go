@@ -256,6 +256,31 @@ func TestParseEntriesFromString_ValueImportsDefaultNamedNamespace(t *testing.T) 
 	assertDepsByDeclPrefix(t, entries, "const viaNS", "import ListNS")
 }
 
+func TestParseEntriesFromString_TSXComponentRendersAnother_ComponentCohesion(t *testing.T) {
+	src := `
+	const Child = () => <span>Child</span>;
+	const Parent = () => <div><Child /></div>;
+	`
+
+	entries, err := ParseEntriesFromString(src)
+	if err != nil {
+		t.Fatalf("parse failed: %v", err)
+	}
+
+	assertHasDeclPrefix(t, entries, "const Child")
+	assertHasDeclPrefix(t, entries, "const Parent")
+	assertDepsByDeclPrefix(t, entries, "const Child")
+	assertDepsByDeclPrefix(t, entries, "const Parent", "const Child")
+
+	islands := GroupIslands(entries)
+	if len(islands) != 1 {
+		t.Fatalf("expected one island for connected TSX components, got %d", len(islands))
+	}
+	if islands.Cohesion() != 1 {
+		t.Fatalf("expected cohesion 1 for two connected components, got %f", islands.Cohesion())
+	}
+}
+
 func TestParseEntriesFromReader_MatchesStringParser(t *testing.T) {
 	src := `
 	type A = string;
