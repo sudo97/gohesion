@@ -119,7 +119,7 @@ func extractTopLevelDeclaration(node *tree_sitter.Node, cursor *tree_sitter.Tree
 		appendImportDeclarations(node, cursor, code, decls, nextID)
 		return
 	case "lexical_declaration":
-		appendConstDeclarations(node, code, decls, nextID)
+		appendConstDeclarations(node, cursor, code, decls, nextID)
 		return
 	}
 
@@ -247,18 +247,16 @@ func childByKindOrField(node *tree_sitter.Node, cursor *tree_sitter.TreeCursor, 
 	return nil
 }
 
-func appendConstDeclarations(node *tree_sitter.Node, code []byte, decls *[]declaration, nextID *int) {
+func appendConstDeclarations(node *tree_sitter.Node, cursor *tree_sitter.TreeCursor, code []byte, decls *[]declaration, nextID *int) {
 	if !isConstLexicalDeclaration(node, code) {
 		return
 	}
 
-	// ILLIA: FIXME
-	for i := uint(0); i < node.NamedChildCount(); i++ {
-		declarator := node.NamedChild(i)
-		if declarator == nil || declarator.Kind() != "variable_declarator" {
+	for _, declarator := range node.NamedChildren(cursor) {
+		if declarator.Kind() != "variable_declarator" {
 			continue
 		}
-		appendConstDeclaratorDeclarations(declarator, code, decls, nextID)
+		appendConstDeclaratorDeclarations(&declarator, code, decls, nextID)
 	}
 }
 
