@@ -142,14 +142,43 @@ func declarationName(decl string) string {
 	return strings.TrimSpace(parts[1])
 }
 
-type scopeSet map[string]struct{}
+type scopeState struct {
+	locals    map[string]struct{}
+	localDeps map[string][]int
+}
 
-func newScopeSet(parent scopeSet) scopeSet {
-	copied := make(scopeSet, len(parent))
-	for key := range parent {
-		copied[key] = struct{}{}
+func newEmptyScopeState() scopeState {
+	return scopeState{
+		locals:    map[string]struct{}{},
+		localDeps: map[string][]int{},
 	}
-	return copied
+}
+
+func cloneScopeState(parent scopeState) scopeState {
+	clone := scopeState{
+		locals:    make(map[string]struct{}, len(parent.locals)),
+		localDeps: make(map[string][]int, len(parent.localDeps)),
+	}
+	for name := range parent.locals {
+		clone.locals[name] = struct{}{}
+	}
+	for name, deps := range parent.localDeps {
+		clone.localDeps[name] = append([]int(nil), deps...)
+	}
+	return clone
+}
+
+func (s *scopeState) addLocal(name string, deps []int) {
+	name = strings.TrimSpace(name)
+	if name == "" {
+		return
+	}
+	s.locals[name] = struct{}{}
+	if len(deps) == 0 {
+		delete(s.localDeps, name)
+		return
+	}
+	s.localDeps[name] = sortedUniqueInts(deps)
 }
 
 func extractTemplateEntries(root *tree_sitter.Node, code []byte, nameToID map[string]int, startID int) []core.Entry {
@@ -159,7 +188,7 @@ func extractTemplateEntries(root *tree_sitter.Node, code []byte, nameToID map[st
 		nextID:   startID,
 		entries:  make([]core.Entry, 0),
 	}
-	collector.visit(root, scopeSet{})
+	collector.visit(root, newEmptyScopeState())
 	return collector.entries
 }
 
@@ -170,46 +199,46 @@ type templateCollector struct {
 	entries  []core.Entry
 }
 
-func (c *templateCollector) visit(node *tree_sitter.Node, scope scopeSet) {
+func (c *templateCollector) visit(node *tree_sitter.Node, scope scopeState) scopeState {
 	if node == nil {
-		return
+		return scope
 	}
 
 	switch node.Kind() {
-	case "script_element", "style_element", "start_tag", "end_tag", "self_closing_tag", "tag_name":
-		if node.Kind() == "start_tag" || node.Kind() == "self_closing_tag" {
-			c.collectTagNameRef(node, scope)
-		}
-		if node.Kind() == "script_element" || node.Kind() == "style_element" {
-			return
-		}
+	case "script_element", "style_element":
+		return scope
+	case "start_tag", "self_closing_tag":
+		c.collectElementNode(node, scope)
+		return scope
 	case "if_statement":
 		c.visitIfStatement(node, scope)
-		return
+		return scope
 	case "each_statement":
 		c.visitEachStatement(node, scope)
-		return
+		return scope
 	case "await_statement":
 		c.visitAwaitStatement(node, scope)
-		return
+		return scope
+	case "const_tag":
+		return c.visitConstTag(node, scope)
 	case "expression":
 		c.collectRawTextExpression(node, "expr", scope)
 	case "render_tag":
 		c.collectRawTextExpression(node, "render", scope)
 	case "html_tag":
 		c.collectRawTextExpression(node, "html", scope)
-	case "const_tag":
-		c.collectRawTextExpression(node, "const", scope)
 	case "debug_tag":
 		c.collectRawTextExpression(node, "debug", scope)
 	}
 
+	currentScope := scope
 	for i := uint(0); i < node.NamedChildCount(); i++ {
-		c.visit(node.NamedChild(i), scope)
+		currentScope = c.visit(node.NamedChild(i), currentScope)
 	}
+	return currentScope
 }
 
-func (c *templateCollector) visitIfStatement(node *tree_sitter.Node, scope scopeSet) {
+func (c *templateCollector) visitIfStatement(node *tree_sitter.Node, scope scopeState) {
 	for i := uint(0); i < node.NamedChildCount(); i++ {
 		child := node.NamedChild(i)
 		if child == nil {
@@ -223,23 +252,23 @@ func (c *templateCollector) visitIfStatement(node *tree_sitter.Node, scope scope
 		case "if_end", "else_start":
 			continue
 		default:
-			c.visit(child, scope)
+			c.visit(child, cloneScopeState(scope))
 		}
 	}
 }
 
-func (c *templateCollector) visitEachStatement(node *tree_sitter.Node, scope scopeSet) {
+func (c *templateCollector) visitEachStatement(node *tree_sitter.Node, scope scopeState) {
 	eachStart := namedChildByKind(node, "each_start")
-	eachScope := scope
+	eachScope := cloneScopeState(scope)
 	if eachStart != nil {
 		identifier := eachStart.ChildByFieldName("identifier")
 		c.collectRawNode(identifier, "each", eachStart, scope)
+		iterableDeps := c.resolveDeps(nodeText(identifier, c.code), scope)
 
 		parameter := eachStart.ChildByFieldName("parameter")
 		if parameter != nil {
-			eachScope = newScopeSet(scope)
 			for _, name := range extractIdentifiers(nodeText(parameter, c.code)) {
-				eachScope[name] = struct{}{}
+				eachScope.addLocal(name, iterableDeps)
 			}
 		}
 	}
@@ -254,14 +283,14 @@ func (c *templateCollector) visitEachStatement(node *tree_sitter.Node, scope sco
 		case "each_start", "each_end":
 			continue
 		case "else_block":
-			c.visitElseBlock(child, scope)
+			c.visitElseBlock(child, cloneScopeState(scope))
 		default:
-			c.visit(child, eachScope)
+			eachScope = c.visit(child, eachScope)
 		}
 	}
 }
 
-func (c *templateCollector) visitAwaitStatement(node *tree_sitter.Node, scope scopeSet) {
+func (c *templateCollector) visitAwaitStatement(node *tree_sitter.Node, scope scopeState) {
 	for i := uint(0); i < node.NamedChildCount(); i++ {
 		child := node.NamedChild(i)
 		if child == nil {
@@ -279,25 +308,23 @@ func (c *templateCollector) visitAwaitStatement(node *tree_sitter.Node, scope sc
 		case "await_end":
 			continue
 		default:
-			c.visit(child, scope)
+			c.visit(child, cloneScopeState(scope))
 		}
 	}
 }
 
-func (c *templateCollector) visitThenOrCatchBlock(block *tree_sitter.Node, parentScope scopeSet, label string) {
+func (c *templateCollector) visitThenOrCatchBlock(block *tree_sitter.Node, parentScope scopeState, label string) {
 	startKind := "then_start"
 	if label == "catch" {
 		startKind = "catch_start"
 	}
+
+	blockScope := cloneScopeState(parentScope)
 	start := namedChildByKind(block, startKind)
-	blockScope := parentScope
 	if start != nil {
 		raw := namedChildByKind(start, "svelte_raw_text")
-		if raw != nil {
-			blockScope = newScopeSet(parentScope)
-			for _, name := range extractIdentifiers(nodeText(raw, c.code)) {
-				blockScope[name] = struct{}{}
-			}
+		for _, name := range extractIdentifiers(nodeText(raw, c.code)) {
+			blockScope.addLocal(name, nil)
 		}
 	}
 
@@ -306,44 +333,148 @@ func (c *templateCollector) visitThenOrCatchBlock(block *tree_sitter.Node, paren
 		if child == nil || child.Kind() == startKind {
 			continue
 		}
-		c.visit(child, blockScope)
+		blockScope = c.visit(child, blockScope)
 	}
 }
 
-func (c *templateCollector) visitElseBlock(block *tree_sitter.Node, scope scopeSet) {
+func (c *templateCollector) visitElseBlock(block *tree_sitter.Node, scope scopeState) {
+	currentScope := scope
 	for i := uint(0); i < block.NamedChildCount(); i++ {
 		child := block.NamedChild(i)
 		if child == nil || child.Kind() == "else_start" {
 			continue
 		}
-		c.visit(child, scope)
+		currentScope = c.visit(child, currentScope)
 	}
 }
 
-func (c *templateCollector) collectTagNameRef(node *tree_sitter.Node, scope scopeSet) {
-	tagNode := namedChildByKind(node, "tag_name")
-	raw := nodeText(tagNode, c.code)
+func (c *templateCollector) visitConstTag(node *tree_sitter.Node, scope scopeState) scopeState {
+	updatedScope := cloneScopeState(scope)
+	rawNode := namedChildByKind(node, "svelte_raw_text")
+	raw := nodeText(rawNode, c.code)
 	if raw == "" {
-		return
+		return updatedScope
 	}
 
-	if _, ok := scope[raw]; ok {
-		return
-	}
-	depID, ok := c.nameToID[raw]
+	lhs, rhs, ok := splitConstAssignment(raw)
 	if !ok {
-		return
+		c.collectRawNode(rawNode, "const", node, scope)
+		return updatedScope
 	}
 
-	c.addTemplateEntry(node, "tag", []int{depID})
+	rhsDeps := c.resolveDeps(rhs, scope)
+	if len(rhsDeps) > 0 {
+		c.addTemplateEntry(node, "const", rhsDeps)
+	}
+
+	for _, name := range extractConstBindingNames(lhs) {
+		updatedScope.addLocal(name, rhsDeps)
+	}
+	return updatedScope
 }
 
-func (c *templateCollector) collectRawTextExpression(node *tree_sitter.Node, label string, scope scopeSet) {
+func splitConstAssignment(raw string) (string, string, bool) {
+	idx := strings.Index(raw, "=")
+	if idx < 0 {
+		return "", "", false
+	}
+	lhs := strings.TrimSpace(raw[:idx])
+	rhs := strings.TrimSpace(raw[idx+1:])
+	if lhs == "" || rhs == "" {
+		return "", "", false
+	}
+	return lhs, rhs, true
+}
+
+func extractConstBindingNames(lhs string) []string {
+	names := extractIdentifiers(lhs)
+	if len(names) == 0 {
+		return nil
+	}
+	out := make([]string, 0, len(names))
+	for _, name := range names {
+		if _, keyword := keywordSet[name]; keyword {
+			continue
+		}
+		out = append(out, name)
+	}
+	return out
+}
+
+func (c *templateCollector) collectElementNode(node *tree_sitter.Node, scope scopeState) {
+	depsSet := map[int]struct{}{}
+
+	tagName := nodeText(namedChildByKind(node, "tag_name"), c.code)
+	for _, dep := range c.resolveIdentifierRef(tagName, scope) {
+		depsSet[dep] = struct{}{}
+	}
+
+	for _, attribute := range namedChildrenByKind(node, "attribute") {
+		for _, dep := range c.collectDepsInAttribute(&attribute, scope) {
+			depsSet[dep] = struct{}{}
+		}
+	}
+
+	deps := sortedDepIDs(depsSet)
+	if len(deps) == 0 {
+		return
+	}
+	c.addTemplateEntry(node, "element", deps)
+}
+
+func (c *templateCollector) collectDepsInAttribute(attribute *tree_sitter.Node, scope scopeState) []int {
+	if attribute == nil {
+		return nil
+	}
+	depsSet := map[int]struct{}{}
+	walkNamedNodes(attribute, func(n *tree_sitter.Node) {
+		if n == nil || n.Kind() != "expression" {
+			return
+		}
+		raw := nodeText(namedChildByKind(n, "svelte_raw_text"), c.code)
+		for _, dep := range c.resolveDeps(raw, scope) {
+			depsSet[dep] = struct{}{}
+		}
+	})
+	return sortedDepIDs(depsSet)
+}
+
+func (c *templateCollector) resolveIdentifierRef(ref string, scope scopeState) []int {
+	candidates := referenceCandidates(ref)
+	if len(candidates) == 0 {
+		return nil
+	}
+
+	for _, candidate := range candidates {
+		if deps, ok := scope.localDeps[candidate]; ok {
+			return append([]int(nil), deps...)
+		}
+	}
+	for _, candidate := range candidates {
+		if _, isLocal := scope.locals[candidate]; isLocal {
+			return nil
+		}
+	}
+	for _, candidate := range candidates {
+		if _, keyword := keywordSet[candidate]; keyword {
+			return nil
+		}
+	}
+	for _, candidate := range candidates {
+		depID, ok := c.nameToID[candidate]
+		if ok {
+			return []int{depID}
+		}
+	}
+	return nil
+}
+
+func (c *templateCollector) collectRawTextExpression(node *tree_sitter.Node, label string, scope scopeState) {
 	raw := namedChildByKind(node, "svelte_raw_text")
 	c.collectRawNode(raw, label, node, scope)
 }
 
-func (c *templateCollector) collectRawNode(rawNode *tree_sitter.Node, label string, anchor *tree_sitter.Node, scope scopeSet) {
+func (c *templateCollector) collectRawNode(rawNode *tree_sitter.Node, label string, anchor *tree_sitter.Node, scope scopeState) {
 	raw := nodeText(rawNode, c.code)
 	if raw == "" {
 		return
@@ -355,29 +486,87 @@ func (c *templateCollector) collectRawNode(rawNode *tree_sitter.Node, label stri
 	c.addTemplateEntry(anchor, label, deps)
 }
 
-func (c *templateCollector) resolveDeps(raw string, scope scopeSet) []int {
+func (c *templateCollector) resolveDeps(raw string, scope scopeState) []int {
 	refs := extractIdentifiers(raw)
 	deps := make([]int, 0, len(refs))
 	seen := map[int]struct{}{}
+
 	for _, ref := range refs {
-		if _, isLocal := scope[ref]; isLocal {
+		candidates := referenceCandidates(ref)
+		if len(candidates) == 0 {
 			continue
 		}
-		if _, keyword := keywordSet[ref]; keyword {
+
+		resolvedFromLocalDeps := false
+		for _, candidate := range candidates {
+			localDeps, hasLocalDeps := scope.localDeps[candidate]
+			if !hasLocalDeps {
+				continue
+			}
+			for _, depID := range localDeps {
+				if _, exists := seen[depID]; exists {
+					continue
+				}
+				seen[depID] = struct{}{}
+				deps = append(deps, depID)
+			}
+			resolvedFromLocalDeps = true
+			break
+		}
+		if resolvedFromLocalDeps {
 			continue
 		}
-		depID, ok := c.nameToID[ref]
-		if !ok {
+
+		shadowedLocal := false
+		for _, candidate := range candidates {
+			if _, isLocal := scope.locals[candidate]; isLocal {
+				shadowedLocal = true
+				break
+			}
+		}
+		if shadowedLocal {
 			continue
 		}
-		if _, exists := seen[depID]; exists {
+
+		skippedKeyword := false
+		for _, candidate := range candidates {
+			if _, keyword := keywordSet[candidate]; keyword {
+				skippedKeyword = true
+				break
+			}
+		}
+		if skippedKeyword {
 			continue
 		}
-		seen[depID] = struct{}{}
-		deps = append(deps, depID)
+
+		for _, candidate := range candidates {
+			depID, ok := c.nameToID[candidate]
+			if !ok {
+				continue
+			}
+			if _, exists := seen[depID]; exists {
+				continue
+			}
+			seen[depID] = struct{}{}
+			deps = append(deps, depID)
+			break
+		}
 	}
+
 	sort.Ints(deps)
 	return deps
+}
+
+func referenceCandidates(ref string) []string {
+	ref = strings.TrimSpace(ref)
+	if ref == "" {
+		return nil
+	}
+	candidates := []string{ref}
+	if strings.HasPrefix(ref, "$") && len(ref) > 1 {
+		candidates = append(candidates, ref[1:])
+	}
+	return candidates
 }
 
 func extractIdentifiers(raw string) []string {
@@ -396,6 +585,35 @@ func extractIdentifiers(raw string) []string {
 		out = append(out, m)
 	}
 	return out
+}
+
+func sortedDepIDs(set map[int]struct{}) []int {
+	if len(set) == 0 {
+		return nil
+	}
+	out := make([]int, 0, len(set))
+	for dep := range set {
+		out = append(out, dep)
+	}
+	sort.Ints(out)
+	return out
+}
+
+func sortedUniqueInts(ids []int) []int {
+	if len(ids) == 0 {
+		return nil
+	}
+	sorted := append([]int(nil), ids...)
+	sort.Ints(sorted)
+	uniq := sorted[:0]
+	last := -1
+	for i, id := range sorted {
+		if i == 0 || id != last {
+			uniq = append(uniq, id)
+			last = id
+		}
+	}
+	return append([]int(nil), uniq...)
 }
 
 func (c *templateCollector) addTemplateEntry(anchor *tree_sitter.Node, label string, deps []int) {

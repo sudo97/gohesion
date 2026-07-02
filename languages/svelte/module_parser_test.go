@@ -227,6 +227,50 @@ func TestParseEntries_PropsDestructuring_DoesNotCreateDependencyBetweenProps(t *
 	}
 }
 
+func TestParseEntries_JobListComponent_StaysConnectedAsSingleIsland(t *testing.T) {
+	src := `
+	<script lang="ts">
+	  import { Row } from 'library';
+	    import clock from 'clock';
+	    import Badge from './Badge.svelte';
+	    import jobStore from './jobs';
+	    
+	    function describeJob(item: { title?: string; startedAt?: number }) {
+	      if (clock.running && item.startedAt) {
+	        return clock.since(item.startedAt) + ' ' + item.title;
+	      }
+	      return item.title ?? '';
+	    }
+	    
+	    function cancelJob(item: { id?: string }) {
+	      jobStore.delete(item.id);
+	    }
+	    </script>
+	    
+	    {#each $jobStore as entry (entry.id)}
+	    {@const job = entry.job}
+	    {@const label = describeJob(job)}
+	    <Row onCancel={() => cancelJob(job)}>
+	      {#if job.urgent}
+	        <Badge input={label} />
+	      {:else}
+	        {label}
+	      {/if}
+	    </Row>
+	    {/each}
+	`
+
+	entries, err := ParseEntries(src)
+	if err != nil {
+		t.Fatalf("parse failed: %v", err)
+	}
+
+	islands := core.GroupIslands(entries)
+	if len(islands) != 1 {
+		t.Fatalf("expected 1 island for job list component, got %d", len(islands))
+	}
+}
+
 func assertHasDeclPrefix(t *testing.T, entries []core.Entry, prefix string) {
 	t.Helper()
 	_ = findEntryByDeclPrefix(t, entries, prefix)
