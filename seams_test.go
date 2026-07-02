@@ -11,32 +11,21 @@ import (
 // until FindEdgeSeams / FindArticulationPoints are implemented.
 
 func TestFindEdgeSeams_SingleBridgeBetweenLargeClusters(t *testing.T) {
-	adj := map[int][]int{}
-	addClique(adj, []int{1, 2, 3, 4})
-	addClique(adj, []int{5, 6, 7, 8})
-	addDep(adj, 4, 5) // single cross-cluster dependency
+	adj := buildTwoLargeClusters([2]int{4, 5}) // single cross-cluster dependency
 
 	entries := entriesFromAdj(adj)
 	candidates := FindEdgeSeams(entries, 1, 3)
 
-	if !containsPartition(candidates, []int{1, 2, 3, 4}, []int{5, 6, 7, 8}) {
-		t.Fatalf("expected seam splitting [1 2 3 4] and [5 6 7 8], got %#v", candidates)
-	}
+	assertContainsPartition(t, candidates, []int{1, 2, 3, 4}, []int{5, 6, 7, 8}, "expected seam splitting [1 2 3 4] and [5 6 7 8]")
 }
 
 func TestFindEdgeSeams_TwoEdgeSeamBetweenLargeClusters(t *testing.T) {
-	adj := map[int][]int{}
-	addClique(adj, []int{1, 2, 3, 4})
-	addClique(adj, []int{5, 6, 7, 8})
-	addDep(adj, 3, 5)
-	addDep(adj, 4, 6) // exactly two cross edges
+	adj := buildTwoLargeClusters([2]int{3, 5}, [2]int{4, 6}) // exactly two cross edges
 
 	entries := entriesFromAdj(adj)
 	candidates := FindEdgeSeams(entries, 2, 3)
 
-	if !containsPartition(candidates, []int{1, 2, 3, 4}, []int{5, 6, 7, 8}) {
-		t.Fatalf("expected seam splitting [1 2 3 4] and [5 6 7 8], got %#v", candidates)
-	}
+	assertContainsPartition(t, candidates, []int{1, 2, 3, 4}, []int{5, 6, 7, 8}, "expected seam splitting [1 2 3 4] and [5 6 7 8]")
 }
 
 func TestFindEdgeSeams_NoSeamInWellMixedGraph(t *testing.T) {
@@ -116,12 +105,25 @@ func TestFindEdgeSeams_MultipleIndependentSeams(t *testing.T) {
 	entries := entriesFromAdj(adj)
 	candidates := FindEdgeSeams(entries, 1, 3)
 
-	if !containsPartition(candidates, []int{1, 2, 3}, []int{4, 5, 6, 7, 8, 9}) {
-		t.Fatalf("expected seam [1 2 3] | [4..9], got %#v", candidates)
+	assertContainsPartition(t, candidates, []int{1, 2, 3}, []int{4, 5, 6, 7, 8, 9}, "expected seam [1 2 3] | [4..9]")
+	assertContainsPartition(t, candidates, []int{1, 2, 3, 4, 5, 6}, []int{7, 8, 9}, "expected seam [1..6] | [7 8 9]")
+}
+
+func assertContainsPartition(t *testing.T, candidates []Islands, expectedA []int, expectedB []int, message string) {
+	t.Helper()
+	if !containsPartition(candidates, expectedA, expectedB) {
+		t.Fatalf("%s, got %#v", message, candidates)
 	}
-	if !containsPartition(candidates, []int{1, 2, 3, 4, 5, 6}, []int{7, 8, 9}) {
-		t.Fatalf("expected seam [1..6] | [7 8 9], got %#v", candidates)
+}
+
+func buildTwoLargeClusters(crossEdges ...[2]int) map[int][]int {
+	adj := map[int][]int{}
+	addClique(adj, []int{1, 2, 3, 4})
+	addClique(adj, []int{5, 6, 7, 8})
+	for _, edge := range crossEdges {
+		addDep(adj, edge[0], edge[1])
 	}
+	return adj
 }
 
 func containsPartition(candidates []Islands, expectedA []int, expectedB []int) bool {
@@ -136,13 +138,20 @@ func containsPartition(candidates []Islands, expectedA []int, expectedB []int) b
 		a := idsOf(candidate[0])
 		b := idsOf(candidate[1])
 
-		if (reflect.DeepEqual(a, expectedA) && reflect.DeepEqual(b, expectedB)) ||
-			(reflect.DeepEqual(a, expectedB) && reflect.DeepEqual(b, expectedA)) {
+		if samePartitionInAnyOrder(a, b, expectedA, expectedB) {
 			return true
 		}
 	}
 
 	return false
+}
+
+func samePartitionInAnyOrder(a []int, b []int, expectedA []int, expectedB []int) bool {
+	return partitionMatches(a, b, expectedA, expectedB) || partitionMatches(a, b, expectedB, expectedA)
+}
+
+func partitionMatches(actualA []int, actualB []int, expectedA []int, expectedB []int) bool {
+	return reflect.DeepEqual(actualA, expectedA) && reflect.DeepEqual(actualB, expectedB)
 }
 
 func idsOf(group []Entry) []int {
@@ -181,18 +190,20 @@ func entriesFromAdj(adj map[int][]int) []Entry {
 }
 
 func addClique(adj map[int][]int, ids []int) {
+	ensureNodes(adj, ids)
+	for _, from := range ids {
+		for _, to := range ids {
+			if from != to {
+				addDep(adj, from, to)
+			}
+		}
+	}
+}
+
+func ensureNodes(adj map[int][]int, ids []int) {
 	for _, id := range ids {
 		if _, ok := adj[id]; !ok {
 			adj[id] = []int{}
-		}
-	}
-
-	for _, from := range ids {
-		for _, to := range ids {
-			if from == to {
-				continue
-			}
-			addDep(adj, from, to)
 		}
 	}
 }

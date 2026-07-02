@@ -22,157 +22,248 @@ func FindEdgeSeams(entries []Entry, maxCutSize int, minClusterSize int) []Island
 	if maxCutSize <= 0 {
 		return nil
 	}
-	if minClusterSize <= 0 {
-		minClusterSize = 1
-	}
 
+	minClusterSize = normalizedMinClusterSize(minClusterSize)
 	idToEntry, adjacency := buildUndirectedGraph(entries)
 	components := connectedComponents(adjacency, nil, nil)
-
-	candidatesByKey := map[string]Islands{}
-	keys := []string{}
+	store := newSeamCandidateStore(idToEntry)
 
 	for _, component := range components {
-		if len(component) < 2*minClusterSize {
-			continue
-		}
-
-		edges := edgesInComponent(component, adjacency)
-		if len(edges) == 0 {
-			continue
-		}
-
-		maxK := maxCutSize
-		if maxK > len(edges) {
-			maxK = len(edges)
-		}
-
-		allowed := toSet(component)
-		for k := 1; k <= maxK; k++ {
-			forEachEdgeCombination(edges, k, func(cut []undirectedEdge) {
-				removed := map[undirectedEdge]struct{}{}
-				for _, e := range cut {
-					removed[e] = struct{}{}
-				}
-
-				split := connectedComponents(adjacency, allowed, removed)
-				if len(split) != 2 {
-					return
-				}
-
-				if len(split[0]) < minClusterSize || len(split[1]) < minClusterSize {
-					return
-				}
-
-				left, right := canonicalPartition(split[0], split[1])
-				key := partitionKey(left, right)
-				if _, exists := candidatesByKey[key]; exists {
-					return
-				}
-
-				candidate := Islands{
-					entriesForIDs(left, idToEntry),
-					entriesForIDs(right, idToEntry),
-				}
-				candidatesByKey[key] = candidate
-				keys = append(keys, key)
-			})
-		}
+		store.collectFromComponent(component, adjacency, maxCutSize, minClusterSize)
 	}
 
-	sort.Strings(keys)
-	result := make([]Islands, 0, len(keys))
-	for _, key := range keys {
-		result = append(result, candidatesByKey[key])
+	return store.orderedCandidates()
+}
+
+func normalizedMinClusterSize(minClusterSize int) int {
+	if minClusterSize <= 0 {
+		return 1
+	}
+	return minClusterSize
+}
+
+type seamCandidateStore struct {
+	idToEntry map[int]Entry
+	byKey     map[string]Islands
+	keys      []string
+}
+
+func newSeamCandidateStore(idToEntry map[int]Entry) seamCandidateStore {
+	return seamCandidateStore{
+		idToEntry: idToEntry,
+		byKey:     map[string]Islands{},
+		keys:      []string{},
+	}
+}
+
+func (s *seamCandidateStore) collectFromComponent(component []int, adjacency map[int]map[int]struct{}, maxCutSize int, minClusterSize int) {
+	if !componentCanSplit(component, minClusterSize) {
+		return
 	}
 
+	edges := edgesInComponent(component, adjacency)
+	if len(edges) == 0 {
+		return
+	}
+
+	allowed := toSet(component)
+	for cutSize := 1; cutSize <= minInt(maxCutSize, len(edges)); cutSize++ {
+		s.collectCutSize(edges, cutSize, adjacency, allowed, minClusterSize)
+	}
+}
+
+func componentCanSplit(component []int, minClusterSize int) bool {
+	return len(component) >= 2*minClusterSize
+}
+
+func (s *seamCandidateStore) collectCutSize(edges []undirectedEdge, cutSize int, adjacency map[int]map[int]struct{}, allowed map[int]struct{}, minClusterSize int) {
+	forEachEdgeCombination(edges, cutSize, func(cut []undirectedEdge) {
+		s.evaluateCut(cut, adjacency, allowed, minClusterSize)
+	})
+}
+
+func (s *seamCandidateStore) evaluateCut(cut []undirectedEdge, adjacency map[int]map[int]struct{}, allowed map[int]struct{}, minClusterSize int) {
+	split := connectedComponents(adjacency, allowed, toEdgeSet(cut))
+	if !validBinarySplit(split, minClusterSize) {
+		return
+	}
+
+	left, right := canonicalPartition(split[0], split[1])
+	s.addCandidate(left, right)
+}
+
+func validBinarySplit(split [][]int, minClusterSize int) bool {
+	if len(split) != 2 {
+		return false
+	}
+	if len(split[0]) < minClusterSize {
+		return false
+	}
+	if len(split[1]) < minClusterSize {
+		return false
+	}
+	return true
+}
+
+func toEdgeSet(cut []undirectedEdge) map[undirectedEdge]struct{} {
+	removed := make(map[undirectedEdge]struct{}, len(cut))
+	for _, edge := range cut {
+		removed[edge] = struct{}{}
+	}
+	return removed
+}
+
+func (s *seamCandidateStore) addCandidate(left []int, right []int) {
+	key := partitionKey(left, right)
+	if _, exists := s.byKey[key]; exists {
+		return
+	}
+
+	s.byKey[key] = Islands{
+		entriesForIDs(left, s.idToEntry),
+		entriesForIDs(right, s.idToEntry),
+	}
+	s.keys = append(s.keys, key)
+}
+
+func (s *seamCandidateStore) orderedCandidates() []Islands {
+	sort.Strings(s.keys)
+	result := make([]Islands, 0, len(s.keys))
+	for _, key := range s.keys {
+		result = append(result, s.byKey[key])
+	}
 	return result
 }
 
 func FindArticulationPoints(entries []Entry) []Entry {
 	idToEntry, adjacency := buildUndirectedGraph(entries)
+	finder := newArticulationFinder(adjacency)
+	pointIDs := finder.find()
+	return entriesForIDs(pointIDs, idToEntry)
+}
 
-	ids := make([]int, 0, len(adjacency))
-	for id := range adjacency {
+type articulationFinder struct {
+	adjacency     map[int]map[int]struct{}
+	visited       map[int]bool
+	discovery     map[int]int
+	low           map[int]int
+	parent        map[int]int
+	articulation  map[int]bool
+	discoveryTime int
+}
+
+func newArticulationFinder(adjacency map[int]map[int]struct{}) articulationFinder {
+	return articulationFinder{
+		adjacency:    adjacency,
+		visited:      map[int]bool{},
+		discovery:    map[int]int{},
+		low:          map[int]int{},
+		parent:       map[int]int{},
+		articulation: map[int]bool{},
+	}
+}
+
+func (f *articulationFinder) find() []int {
+	for _, id := range sortedNodeIDs(f.adjacency) {
+		if f.visited[id] {
+			continue
+		}
+		f.dfs(id)
+	}
+	return sortedArticulationIDs(f.articulation)
+}
+
+func (f *articulationFinder) dfs(u int) {
+	f.markDiscovered(u)
+	children := 0
+
+	for _, v := range sortedNodeIDs(f.adjacency[u]) {
+		if f.visited[v] {
+			f.handleBackEdge(u, v)
+			continue
+		}
+		children = f.handleTreeEdge(u, v, children)
+	}
+}
+
+func (f *articulationFinder) markDiscovered(u int) {
+	f.discoveryTime++
+	f.visited[u] = true
+	f.discovery[u] = f.discoveryTime
+	f.low[u] = f.discoveryTime
+}
+
+func (f *articulationFinder) handleTreeEdge(u int, v int, children int) int {
+	f.parent[v] = u
+	children++
+	f.dfs(v)
+	f.low[u] = minInt(f.low[u], f.low[v])
+	f.updateArticulationState(u, v, children)
+	return children
+}
+
+func (f *articulationFinder) updateArticulationState(u int, v int, children int) {
+	if f.isRoot(u) {
+		if children > 1 {
+			f.articulation[u] = true
+		}
+		return
+	}
+
+	if f.low[v] >= f.discovery[u] {
+		f.articulation[u] = true
+	}
+}
+
+func (f *articulationFinder) isRoot(u int) bool {
+	_, hasParent := f.parent[u]
+	return !hasParent
+}
+
+func (f *articulationFinder) handleBackEdge(u int, v int) {
+	if f.isParentEdge(u, v) {
+		return
+	}
+	f.low[u] = minInt(f.low[u], f.discovery[v])
+}
+
+func (f *articulationFinder) isParentEdge(u int, v int) bool {
+	parent, ok := f.parent[u]
+	return ok && parent == v
+}
+
+func sortedArticulationIDs(points map[int]bool) []int {
+	ids := make([]int, 0, len(points))
+	for id := range points {
 		ids = append(ids, id)
 	}
 	sort.Ints(ids)
+	return ids
+}
 
-	visited := map[int]bool{}
-	discovery := map[int]int{}
-	low := map[int]int{}
-	parent := map[int]int{}
-	articulation := map[int]bool{}
-	clock := 0
-
-	var dfs func(int)
-	dfs = func(u int) {
-		visited[u] = true
-		clock++
-		discovery[u] = clock
-		low[u] = clock
-		children := 0
-
-		neighbors := make([]int, 0, len(adjacency[u]))
-		for v := range adjacency[u] {
-			neighbors = append(neighbors, v)
-		}
-		sort.Ints(neighbors)
-
-		for _, v := range neighbors {
-			if !visited[v] {
-				parent[v] = u
-				children++
-				dfs(v)
-
-				if low[v] < low[u] {
-					low[u] = low[v]
-				}
-
-				_, hasParent := parent[u]
-				if !hasParent && children > 1 {
-					articulation[u] = true
-				}
-				if hasParent && low[v] >= discovery[u] {
-					articulation[u] = true
-				}
-				continue
-			}
-
-			if p, ok := parent[u]; !ok || v != p {
-				if discovery[v] < low[u] {
-					low[u] = discovery[v]
-				}
-			}
-		}
+func sortedNodeIDs[T any](nodes map[int]T) []int {
+	ids := make([]int, 0, len(nodes))
+	for id := range nodes {
+		ids = append(ids, id)
 	}
+	sort.Ints(ids)
+	return ids
+}
 
-	for _, id := range ids {
-		if !visited[id] {
-			dfs(id)
-		}
+func minInt(a int, b int) int {
+	if a < b {
+		return a
 	}
-
-	pointIDs := make([]int, 0, len(articulation))
-	for id := range articulation {
-		pointIDs = append(pointIDs, id)
-	}
-	sort.Ints(pointIDs)
-
-	points := make([]Entry, 0, len(pointIDs))
-	for _, id := range pointIDs {
-		points = append(points, idToEntry[id])
-	}
-
-	return points
+	return b
 }
 
 func buildUndirectedGraph(entries []Entry) (map[int]Entry, map[int]map[int]struct{}) {
 	idToEntry := map[int]Entry{}
 	for _, e := range entries {
-		if _, exists := idToEntry[e.Id]; !exists {
-			idToEntry[e.Id] = e
+		if _, exists := idToEntry[e.Id]; exists {
+			continue
 		}
+		idToEntry[e.Id] = e
 	}
 
 	adjacency := map[int]map[int]struct{}{}
@@ -185,19 +276,23 @@ func buildUndirectedGraph(entries []Entry) (map[int]Entry, map[int]map[int]struc
 			continue
 		}
 		for _, dep := range e.Deps {
-			if dep == e.Id {
+			if !validGraphEdge(e.Id, dep, idToEntry) {
 				continue
 			}
-			if _, ok := idToEntry[dep]; !ok {
-				continue
-			}
-
 			adjacency[e.Id][dep] = struct{}{}
 			adjacency[dep][e.Id] = struct{}{}
 		}
 	}
 
 	return idToEntry, adjacency
+}
+
+func validGraphEdge(from int, to int, idToEntry map[int]Entry) bool {
+	if from == to {
+		return false
+	}
+	_, exists := idToEntry[to]
+	return exists
 }
 
 func edgesInComponent(component []int, adjacency map[int]map[int]struct{}) []undirectedEdge {
@@ -226,68 +321,97 @@ func edgesInComponent(component []int, adjacency map[int]map[int]struct{}) []und
 }
 
 func connectedComponents(adjacency map[int]map[int]struct{}, allowed map[int]struct{}, removed map[undirectedEdge]struct{}) [][]int {
-	nodes := []int{}
-	if allowed == nil {
-		for id := range adjacency {
-			nodes = append(nodes, id)
-		}
-	} else {
-		for id := range allowed {
-			nodes = append(nodes, id)
-		}
-	}
-	sort.Ints(nodes)
-
+	nodes := connectedComponentNodes(adjacency, allowed)
 	visited := map[int]struct{}{}
 	components := [][]int{}
 
 	for _, start := range nodes {
-		if _, ok := visited[start]; ok {
+		if hasVisited(start, visited) {
 			continue
 		}
-
-		stack := []int{start}
-		visited[start] = struct{}{}
-		component := []int{}
-
-		for len(stack) > 0 {
-			n := stack[len(stack)-1]
-			stack = stack[:len(stack)-1]
-			component = append(component, n)
-
-			for m := range adjacency[n] {
-				if allowed != nil {
-					if _, ok := allowed[m]; !ok {
-						continue
-					}
-				}
-
-				edge := normalizeEdge(n, m)
-				if removed != nil {
-					if _, skip := removed[edge]; skip {
-						continue
-					}
-				}
-
-				if _, seen := visited[m]; seen {
-					continue
-				}
-				visited[m] = struct{}{}
-				stack = append(stack, m)
-			}
-		}
-
+		component := walkComponent(start, adjacency, allowed, removed, visited)
 		sort.Ints(component)
 		components = append(components, component)
 	}
 
 	sort.Slice(components, func(i, j int) bool {
-		// Each component is non-empty and component node sets are disjoint,
-		// so ordering by first ID is deterministic and sufficient.
 		return components[i][0] < components[j][0]
 	})
-
 	return components
+}
+
+func connectedComponentNodes(adjacency map[int]map[int]struct{}, allowed map[int]struct{}) []int {
+	if allowed != nil {
+		return sortedNodeIDs(allowed)
+	}
+	return sortedNodeIDs(adjacency)
+}
+
+func hasVisited(id int, visited map[int]struct{}) bool {
+	_, seen := visited[id]
+	return seen
+}
+
+func walkComponent(start int, adjacency map[int]map[int]struct{}, allowed map[int]struct{}, removed map[undirectedEdge]struct{}, visited map[int]struct{}) []int {
+	stack := []int{start}
+	visited[start] = struct{}{}
+	component := []int{}
+
+	for len(stack) > 0 {
+		node := popNode(&stack)
+		component = append(component, node)
+		pushUnvisitedNeighbors(node, adjacency[node], allowed, removed, visited, &stack)
+	}
+
+	return component
+}
+
+func popNode(stack *[]int) int {
+	last := len(*stack) - 1
+	node := (*stack)[last]
+	*stack = (*stack)[:last]
+	return node
+}
+
+func pushUnvisitedNeighbors(node int, neighbors map[int]struct{}, allowed map[int]struct{}, removed map[undirectedEdge]struct{}, visited map[int]struct{}, stack *[]int) {
+	for _, neighbor := range traversableNeighbors(node, neighbors, allowed, removed) {
+		if hasVisited(neighbor, visited) {
+			continue
+		}
+		visited[neighbor] = struct{}{}
+		*stack = append(*stack, neighbor)
+	}
+}
+
+func traversableNeighbors(node int, neighbors map[int]struct{}, allowed map[int]struct{}, removed map[undirectedEdge]struct{}) []int {
+	ids := []int{}
+	for neighbor := range neighbors {
+		if !allowsNode(allowed, neighbor) {
+			continue
+		}
+		if removedEdge(node, neighbor, removed) {
+			continue
+		}
+		ids = append(ids, neighbor)
+	}
+	sort.Ints(ids)
+	return ids
+}
+
+func allowsNode(allowed map[int]struct{}, node int) bool {
+	if allowed == nil {
+		return true
+	}
+	_, ok := allowed[node]
+	return ok
+}
+
+func removedEdge(a int, b int, removed map[undirectedEdge]struct{}) bool {
+	if removed == nil {
+		return false
+	}
+	_, skip := removed[normalizeEdge(a, b)]
+	return skip
 }
 
 func forEachEdgeCombination(edges []undirectedEdge, k int, fn func([]undirectedEdge)) {

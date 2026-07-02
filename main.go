@@ -53,71 +53,130 @@ type analysisOutput struct {
 	Classes   []outputClass `json:"classes"`
 }
 
+type cliOptions struct {
+	jsonOut     bool
+	maxCut      int
+	minCluster  int
+	tableMaxCol int
+	path        string
+}
+
+type usageError struct {
+	message   string
+	showUsage bool
+}
+
+func (e usageError) Error() string {
+	return e.message
+}
+
 func main() {
-	jsonOut := flag.Bool("json", false, "Emit machine-readable JSON")
-	maxCut := flag.Int("max-cut", 2, "Maximum number of edges to cut when searching for seams")
-	minCluster := flag.Int("min-cluster", 3, "Minimum number of entries required on each side of a seam")
-	tableMaxCol := flag.Int("table-max-col", 60, "Max width per column in ASCII table output (0 = no wrapping)")
+	opts := parseCLIOptions()
 
-	flag.Usage = func() {
-		fmt.Fprintf(flag.CommandLine.Output(), "Usage: %s [options] <path-to-typescript-file>\n\n", os.Args[0])
-		fmt.Fprintf(flag.CommandLine.Output(), "Options:\n")
-		flag.PrintDefaults()
-	}
-	flag.Parse()
-
-	if flag.NArg() != 1 {
-		flag.Usage()
-		os.Exit(2)
-	}
-	if *maxCut <= 0 {
-		fmt.Fprintln(os.Stderr, "error: -max-cut must be > 0")
-		os.Exit(2)
-	}
-	if *minCluster <= 0 {
-		fmt.Fprintln(os.Stderr, "error: -min-cluster must be > 0")
-		os.Exit(2)
-	}
-
-	path := flag.Arg(0)
-	data, err := os.ReadFile(path)
+	result, err := analyzeFile(opts.path, opts.maxCut, opts.minCluster)
 	if err != nil {
-		fmt.Fprintf(os.Stderr, "error reading file: %v\n", err)
+		fmt.Fprintf(os.Stderr, "%v\n", err)
 		os.Exit(1)
 	}
 
-	src := string(data)
-	entries, err := ParseEntriesFromString(src)
-	if err != nil {
-		fmt.Fprintf(os.Stderr, "error parsing module entries: %v\n", err)
-		os.Exit(1)
-	}
-
-	classAnalyses, err := AnalyzeClassesFromString(src, *maxCut, *minCluster)
-	if err != nil {
-		fmt.Fprintf(os.Stderr, "error analyzing classes: %v\n", err)
-		os.Exit(1)
-	}
-
-	islands := GroupIslands(entries)
-	result := analysisOutput{
-		NumGroups: len(islands),
-		Cohesion:  islands.Cohesion(),
-		Groups:    buildOutputGroups(entries, islands, *maxCut, *minCluster),
-		Classes:   buildOutputClasses(classAnalyses, *maxCut, *minCluster),
-	}
-
-	if *jsonOut {
-		encoder := json.NewEncoder(os.Stdout)
-		encoder.SetIndent("", "  ")
-		if err := encoder.Encode(result); err != nil {
+	if opts.jsonOut {
+		if err := writeJSON(result); err != nil {
 			fmt.Fprintf(os.Stderr, "error writing json: %v\n", err)
 			os.Exit(1)
 		}
 		return
 	}
 
-	printAsciiReport(path, result, *tableMaxCol)
+	printAsciiReport(opts.path, result, opts.tableMaxCol)
+}
+
+func parseCLIOptions() cliOptions {
+	jsonOut := flag.Bool("json", false, "Emit machine-readable JSON")
+	maxCut := flag.Int("max-cut", 2, "Maximum number of edges to cut when searching for seams")
+	minCluster := flag.Int("min-cluster", 3, "Minimum number of entries required on each side of a seam")
+	tableMaxCol := flag.Int("table-max-col", 60, "Max width per column in ASCII table output (0 = no wrapping)")
+
+	configureUsage()
+	flag.Parse()
+
+	if err := validateCLI(flag.NArg(), *maxCut, *minCluster); err != nil {
+		handleUsageError(err)
+	}
+
+	return cliOptions{
+		jsonOut:     *jsonOut,
+		maxCut:      *maxCut,
+		minCluster:  *minCluster,
+		tableMaxCol: *tableMaxCol,
+		path:        flag.Arg(0),
+	}
+}
+
+func configureUsage() {
+	flag.Usage = func() {
+		fmt.Fprintf(flag.CommandLine.Output(), "Usage: %s [options] <path-to-typescript-file>\n\n", os.Args[0])
+		fmt.Fprintf(flag.CommandLine.Output(), "Options:\n")
+		flag.PrintDefaults()
+	}
+}
+
+func validateCLI(argCount int, maxCut int, minCluster int) error {
+	if argCount != 1 {
+		return usageError{showUsage: true}
+	}
+	if maxCut <= 0 {
+		return usageError{message: "error: -max-cut must be > 0"}
+	}
+	if minCluster <= 0 {
+		return usageError{message: "error: -min-cluster must be > 0"}
+	}
+	return nil
+}
+
+func handleUsageError(err error) {
+	if useErr, ok := err.(usageError); ok {
+		if useErr.showUsage {
+			flag.Usage()
+		} else {
+			fmt.Fprintln(os.Stderr, useErr.Error())
+		}
+		os.Exit(2)
+	}
+
+	fmt.Fprintf(os.Stderr, "%v\n", err)
+	os.Exit(2)
+}
+
+func analyzeFile(path string, maxCut int, minCluster int) (analysisOutput, error) {
+	data, err := os.ReadFile(path)
+	if err != nil {
+		return analysisOutput{}, fmt.Errorf("error reading file: %w", err)
+	}
+
+	src := string(data)
+	entries, err := ParseEntriesFromString(src)
+	if err != nil {
+		return analysisOutput{}, fmt.Errorf("error parsing module entries: %w", err)
+	}
+
+	classAnalyses, err := AnalyzeClassesFromString(src, maxCut, minCluster)
+	if err != nil {
+		return analysisOutput{}, fmt.Errorf("error analyzing classes: %w", err)
+	}
+
+	islands := GroupIslands(entries)
+	return analysisOutput{
+		NumGroups: len(islands),
+		Cohesion:  islands.Cohesion(),
+		Groups:    buildOutputGroups(entries, islands, maxCut, minCluster),
+		Classes:   buildOutputClasses(classAnalyses, maxCut, minCluster),
+	}, nil
+}
+
+func writeJSON(result analysisOutput) error {
+	encoder := json.NewEncoder(os.Stdout)
+	encoder.SetIndent("", "  ")
+	return encoder.Encode(result)
 }
 
 func buildOutputClasses(classes []ClassAnalysis, maxCutSize int, minClusterSize int) []outputClass {
@@ -280,58 +339,106 @@ func joinMemberLabels(members []outputMember) string {
 	return strings.Join(labels, ", ")
 }
 
-func seamCutEdges(entries []Entry, left []outputMember, right []outputMember) []outputCutEdge {
-	leftSet := map[int]struct{}{}
-	rightSet := map[int]struct{}{}
-	for _, m := range left {
-		leftSet[m.ID] = struct{}{}
-	}
-	for _, m := range right {
-		rightSet[m.ID] = struct{}{}
-	}
+type edgeKey struct {
+	a int
+	b int
+}
 
-	idToDecl := map[int]string{}
+func seamCutEdges(entries []Entry, left []outputMember, right []outputMember) []outputCutEdge {
+	leftSet := memberIDSet(left)
+	rightSet := memberIDSet(right)
+	idToDecl := entryDeclMap(entries)
+	unique := collectCrossCutEdges(entries, leftSet, rightSet, idToDecl)
+	return sortedCutEdges(unique)
+}
+
+func memberIDSet(members []outputMember) map[int]struct{} {
+	set := make(map[int]struct{}, len(members))
+	for _, m := range members {
+		set[m.ID] = struct{}{}
+	}
+	return set
+}
+
+func entryDeclMap(entries []Entry) map[int]string {
+	idToDecl := make(map[int]string, len(entries))
 	for _, e := range entries {
 		idToDecl[e.Id] = e.Decl
 	}
+	return idToDecl
+}
 
-	type key struct{ a, b int }
-	unique := map[key]outputCutEdge{}
+func collectCrossCutEdges(entries []Entry, leftSet map[int]struct{}, rightSet map[int]struct{}, idToDecl map[int]string) map[edgeKey]outputCutEdge {
+	collector := newCutEdgeCollector(leftSet, rightSet, idToDecl)
+	for _, entry := range entries {
+		collector.collectFromEntry(entry)
+	}
+	return collector.unique
+}
 
-	for _, e := range entries {
-		_, inLeft := leftSet[e.Id]
-		_, inRight := rightSet[e.Id]
-		if !inLeft && !inRight {
-			continue
-		}
+type cutEdgeCollector struct {
+	leftSet  map[int]struct{}
+	rightSet map[int]struct{}
+	idToDecl map[int]string
+	unique   map[edgeKey]outputCutEdge
+}
 
-		for _, dep := range e.Deps {
-			_, depInLeft := leftSet[dep]
-			_, depInRight := rightSet[dep]
+func newCutEdgeCollector(leftSet map[int]struct{}, rightSet map[int]struct{}, idToDecl map[int]string) cutEdgeCollector {
+	return cutEdgeCollector{
+		leftSet:  leftSet,
+		rightSet: rightSet,
+		idToDecl: idToDecl,
+		unique:   map[edgeKey]outputCutEdge{},
+	}
+}
 
-			cross := (inLeft && depInRight) || (inRight && depInLeft)
-			if !cross {
-				continue
-			}
-
-			a, b := e.Id, dep
-			if a > b {
-				a, b = b, a
-			}
-			k := key{a: a, b: b}
-			if _, exists := unique[k]; exists {
-				continue
-			}
-
-			unique[k] = outputCutEdge{
-				FromID:   a,
-				FromDecl: idToDecl[a],
-				ToID:     b,
-				ToDecl:   idToDecl[b],
-			}
-		}
+func (c *cutEdgeCollector) collectFromEntry(entry Entry) {
+	inLeft, inRight := c.sideMembership(entry.Id)
+	if !inLeft && !inRight {
+		return
 	}
 
+	for _, dep := range entry.Deps {
+		depInLeft, depInRight := c.sideMembership(dep)
+		if !isCrossEdge(inLeft, inRight, depInLeft, depInRight) {
+			continue
+		}
+		c.register(entry.Id, dep)
+	}
+}
+
+func (c *cutEdgeCollector) sideMembership(id int) (bool, bool) {
+	_, inLeft := c.leftSet[id]
+	_, inRight := c.rightSet[id]
+	return inLeft, inRight
+}
+
+func isCrossEdge(inLeft bool, inRight bool, depInLeft bool, depInRight bool) bool {
+	return (inLeft && depInRight) || (inRight && depInLeft)
+}
+
+func (c *cutEdgeCollector) register(idA int, idB int) {
+	a, b := orderedPair(idA, idB)
+	key := edgeKey{a: a, b: b}
+	if _, exists := c.unique[key]; exists {
+		return
+	}
+	c.unique[key] = outputCutEdge{
+		FromID:   a,
+		FromDecl: c.idToDecl[a],
+		ToID:     b,
+		ToDecl:   c.idToDecl[b],
+	}
+}
+
+func orderedPair(a int, b int) (int, int) {
+	if a <= b {
+		return a, b
+	}
+	return b, a
+}
+
+func sortedCutEdges(unique map[edgeKey]outputCutEdge) []outputCutEdge {
 	edges := make([]outputCutEdge, 0, len(unique))
 	for _, edge := range unique {
 		edges = append(edges, edge)
@@ -342,7 +449,6 @@ func seamCutEdges(entries []Entry, left []outputMember, right []outputMember) []
 		}
 		return edges[i].ToID < edges[j].ToID
 	})
-
 	return edges
 }
 
@@ -351,93 +457,133 @@ func wrapForTable(s string, max int) []string {
 	if len(rawLines) == 0 {
 		return []string{""}
 	}
-
 	if max <= 0 {
 		return rawLines
 	}
 
 	wrapped := make([]string, 0, len(rawLines))
 	for _, raw := range rawLines {
-		runes := []rune(raw)
-		if len(runes) == 0 {
-			wrapped = append(wrapped, "")
-			continue
-		}
-
-		for len(runes) > 0 {
-			if len(runes) <= max {
-				wrapped = append(wrapped, string(runes))
-				break
-			}
-			wrapped = append(wrapped, string(runes[:max]))
-			runes = runes[max:]
-		}
+		wrapped = append(wrapped, wrapLine(raw, max)...)
 	}
-
 	if len(wrapped) == 0 {
 		return []string{""}
 	}
 	return wrapped
 }
 
+func wrapLine(raw string, max int) []string {
+	runes := []rune(raw)
+	if len(runes) == 0 {
+		return []string{""}
+	}
+
+	lines := make([]string, 0, 1)
+	for len(runes) > max {
+		lines = append(lines, string(runes[:max]))
+		runes = runes[max:]
+	}
+	return append(lines, string(runes))
+}
+
 func printTable(maxColWidth int, headers []string, rows [][]string) {
+	widths := computeColumnWidths(headers, rows, maxColWidth)
+	printTableSeparator(widths)
+	printRow(widths, maxColWidth, headers)
+	printTableSeparator(widths)
+	for _, row := range rows {
+		printRow(widths, maxColWidth, row)
+	}
+	printTableSeparator(widths)
+}
+
+func computeColumnWidths(headers []string, rows [][]string, maxColWidth int) []int {
 	widths := make([]int, len(headers))
 	for i, h := range headers {
 		widths[i] = len(h)
 	}
 
 	for _, row := range rows {
-		for i := 0; i < len(headers) && i < len(row); i++ {
-			wrapped := wrapForTable(row[i], maxColWidth)
-			for _, line := range wrapped {
-				if len(line) > widths[i] {
-					widths[i] = len(line)
-				}
-			}
-		}
+		applyRowWidths(widths, row, maxColWidth)
 	}
 
-	separator := func() {
+	return widths
+}
+
+func applyRowWidths(widths []int, row []string, maxColWidth int) {
+	limit := sharedColumnCount(widths, row)
+	for i := 0; i < limit; i++ {
+		widths[i] = maxInt(widths[i], maxWrappedWidth(row[i], maxColWidth))
+	}
+}
+
+func sharedColumnCount(widths []int, row []string) int {
+	if len(row) < len(widths) {
+		return len(row)
+	}
+	return len(widths)
+}
+
+func maxWrappedWidth(cell string, maxColWidth int) int {
+	maxWidth := 0
+	for _, line := range wrapForTable(cell, maxColWidth) {
+		maxWidth = maxInt(maxWidth, len(line))
+	}
+	return maxWidth
+}
+
+func maxInt(a int, b int) int {
+	if a > b {
+		return a
+	}
+	return b
+}
+
+func printTableSeparator(widths []int) {
+	fmt.Print("+")
+	for _, w := range widths {
+		fmt.Print(strings.Repeat("-", w+2))
 		fmt.Print("+")
-		for _, w := range widths {
-			fmt.Print(strings.Repeat("-", w+2))
-			fmt.Print("+")
-		}
-		fmt.Println()
 	}
+	fmt.Println()
+}
 
-	printRow := func(cols []string) {
-		wrappedCols := make([][]string, len(widths))
-		maxLines := 1
-		for i := range widths {
-			cell := ""
-			if i < len(cols) {
-				cell = cols[i]
-			}
-			wrappedCols[i] = wrapForTable(cell, maxColWidth)
-			if len(wrappedCols[i]) > maxLines {
-				maxLines = len(wrappedCols[i])
-			}
+func printRow(widths []int, maxColWidth int, cols []string) {
+	wrappedCols, maxLines := wrapColumns(cols, len(widths), maxColWidth)
+	for lineIndex := 0; lineIndex < maxLines; lineIndex++ {
+		printRowLine(widths, wrappedCols, lineIndex)
+	}
+}
+
+func wrapColumns(cols []string, widthCount int, maxColWidth int) ([][]string, int) {
+	wrappedCols := make([][]string, widthCount)
+	maxLines := 1
+
+	for i := 0; i < widthCount; i++ {
+		cell := ""
+		if i < len(cols) {
+			cell = cols[i]
 		}
-
-		for lineIndex := 0; lineIndex < maxLines; lineIndex++ {
-			fmt.Print("|")
-			for i, w := range widths {
-				cellLine := ""
-				if lineIndex < len(wrappedCols[i]) {
-					cellLine = wrappedCols[i][lineIndex]
-				}
-				fmt.Printf(" %-*s |", w, cellLine)
-			}
-			fmt.Println()
+		wrappedCols[i] = wrapForTable(cell, maxColWidth)
+		if len(wrappedCols[i]) > maxLines {
+			maxLines = len(wrappedCols[i])
 		}
 	}
 
-	separator()
-	printRow(headers)
-	separator()
-	for _, row := range rows {
-		printRow(row)
+	return wrappedCols, maxLines
+}
+
+func printRowLine(widths []int, wrappedCols [][]string, lineIndex int) {
+	fmt.Print("|")
+	for i, w := range widths {
+		cellLine := wrappedLineAt(wrappedCols[i], lineIndex)
+		fmt.Printf(" %-*s |", w, cellLine)
 	}
-	separator()
+	fmt.Println()
+}
+
+func wrappedLineAt(lines []string, index int) string {
+	if index < len(lines) {
+		return lines[index]
+	}
+	return ""
 }
