@@ -128,6 +128,13 @@ func TestAnalyzeFile_SingleFileStillWorks(t *testing.T) {
 	}
 }
 
+func TestDefaultFrontendRegistry_RegistersSvelte(t *testing.T) {
+	registry := mustNewDefaultFrontendRegistry(t)
+	if _, ok := registry.ByPath("component.svelte"); !ok {
+		t.Fatalf("expected .svelte to resolve to a frontend")
+	}
+}
+
 func mustWriteFile(t *testing.T, path string, content string) {
 	t.Helper()
 	if err := os.MkdirAll(filepath.Dir(path), 0o755); err != nil {

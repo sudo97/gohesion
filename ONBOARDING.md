@@ -8,7 +8,7 @@ This document describes the **current** codebase layout and architecture of go-r
 
 ## 1) What the project does
 
-go-rough analyzes a TypeScript/TSX source file and produces dependency-graph insights at two levels:
+go-rough analyzes TypeScript/TSX and Svelte source files and produces dependency-graph insights at two levels:
 
 1. **Module level**
    - declarations/imports become graph nodes (`Entry`)
@@ -41,11 +41,16 @@ Outputs are available as:
 │   ├── interface.go
 │   └── registry.go
 ├── languages/
-│   └── typescript/
+│   ├── typescript/
+│   │   ├── frontend.go
+│   │   ├── module_parser.go
+│   │   ├── class_analysis.go
+│   │   └── ast_helpers.go
+│   └── svelte/
 │       ├── frontend.go
+│       ├── script_blocks.go
 │       ├── module_parser.go
-│       ├── class_analysis.go
-│       └── ast_helpers.go
+│       └── class_analysis.go
 ├── README.md
 └── ONBOARDING.md
 ```
@@ -70,11 +75,18 @@ Outputs are available as:
   - optional `NestedUnitAnalyzer` interface for class-like units
   - registry with extension-based language dispatch
 
-- `languages/typescript/` (concrete frontend)
+- `languages/typescript/` (concrete TypeScript frontend)
   - tree-sitter TSX parser integration
   - module declaration/import extraction + deps
   - class member extraction + deps
   - adapter implementing frontend interfaces
+
+- `languages/svelte/` (concrete Svelte frontend)
+  - tree-sitter-svelte parser integration
+  - extraction of both `<script>` and `<script context="module">` blocks
+  - re-use of TypeScript parser for script-level declarations/dependencies
+  - template-driven synthetic nodes (`template *`) for UI expression links
+  - optional nested class analysis delegated to TypeScript class analyzer
 
 ---
 
@@ -88,7 +100,7 @@ Outputs are available as:
    - `-min-cluster`
    - `-table-max-col`
    - `-report-out` (optional; defaults to stdout in directory mode)
-2. Build frontend registry and register TypeScript frontend.
+2. Build frontend registry and register TypeScript + Svelte frontends.
 3. Inspect input path type.
 4. If input is a **file**:
    - resolve frontend by extension (`Registry.ByPath`)
@@ -429,6 +441,7 @@ Current test files:
 - `core/seams_test.go`
 - `frontend/registry_test.go`
 - `languages/typescript/*_test.go`
+- `languages/svelte/*_test.go`
 
 Recommended validation:
 
@@ -461,3 +474,74 @@ Mutation testing:
 3. Implement via small, focused changes.
 4. Run `go test ./...`.
 5. Optionally run mutation testing for critical logic.
+
+---
+
+## 13) Feasibility snapshot: adding support for another language
+
+This section summarizes a practical investigation of what it would take to add a new language frontend.
+
+### 13.1 Architecture readiness
+
+The codebase is already structured for multi-language support:
+
+- language-agnostic graph algorithms live in `core/`
+- language plug-in interface lives in `frontend/`
+- concrete language implementation lives in `languages/<lang>/`
+- `main.go` only needs frontend registration in `newDefaultFrontendRegistry()`
+
+Because of this separation, adding a language is primarily frontend/parser work, not algorithm work.
+
+### 13.2 Required implementation changes
+
+For a new language `<lang>`:
+
+1. create `languages/<lang>/`
+2. implement `frontend.Frontend`:
+   - `LanguageID()`
+   - `Extensions()`
+   - `ParseEntries(src string)`
+3. optionally implement `frontend.NestedUnitAnalyzer` for class-like nested analysis
+4. register the frontend in `newDefaultFrontendRegistry()` (`main.go`)
+5. add tests (`languages/<lang>/*_test.go`, and integration coverage where useful)
+6. update `README.md` / `ONBOARDING.md` supported-language docs
+
+### 13.3 Practical option: JavaScript first
+
+A low-risk first expansion is JavaScript support (`.js`, `.jsx`, `.mjs`, `.cjs`).
+
+Why this is attractive:
+
+- current TypeScript frontend uses TSX grammar and already handles many JS constructs (imports/functions/classes)
+- class-level analysis logic is largely reusable for JS classes
+
+Important gap discovered:
+
+- module declaration extraction currently models `lexical_declaration` as **`const` only**
+- `let` / `var` declarations are currently not modeled as graph nodes, which can under-represent JS module structure
+
+### 13.4 Rough effort estimates
+
+- **Minimal JS support** (extensions + basic parser behavior): ~0.5–1 day
+- **Usable JS support** (include `let`/`var` extraction + tests): ~1–2 days
+- **New grammar language** (e.g. Python/Go/Java with fresh frontend): ~2–5 days for an initial useful implementation
+
+Actual time depends on desired declaration coverage and nested-unit semantics.
+
+### 13.5 Validation notes
+
+Current repository tests pass:
+
+```sh
+go test ./...
+```
+
+The investigation also exercised JS-like snippets through the existing TS frontend logic to confirm current compatibility and identify the `let`/`var` limitation above.
+
+### 13.6 Known constraints that still apply
+
+Regardless of added language, current global limitations remain:
+
+- analysis is single-file (not project-wide symbol resolution)
+- dependency resolution is AST/name-based (not type-checker-backed)
+- nested output is class-oriented today (`UnitKindClass`, `classes[]` in output)

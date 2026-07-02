@@ -1,6 +1,6 @@
 # go-rough (sounds like "graph")
 
-`go-rough` analyzes TypeScript source files and builds dependency graphs to surface:
+`go-rough` analyzes TypeScript and Svelte source files and builds dependency graphs to surface:
 
 - **islands** (connected components of declarations)
 - **cohesion** (how concentrated dependencies are)
@@ -42,13 +42,14 @@ go run . -max-cut 2 -min-cluster 3 -table-max-col 80 <path-to-file.ts>
 
 ## Supported inputs
 
-Language frontend currently implemented:
+Language frontends currently implemented:
 
 - `typescript` via tree-sitter TSX grammar
+- `svelte` via tree-sitter-svelte grammar + TypeScript script extraction
 
 Recognized extensions:
 
-- `.ts`, `.tsx`, `.mts`, `.cts`
+- `.ts`, `.tsx`, `.mts`, `.cts`, `.svelte`
 
 If a file extension has no registered frontend, CLI returns an unsupported file type error and lists available language IDs.
 
@@ -80,6 +81,7 @@ Each `groups[]` item:
 main.go (CLI + output)
   -> frontend/registry.go      (frontend selection by extension)
   -> languages/typescript/*    (TypeScript parsing + nested class analysis)
+  -> languages/svelte/*        (Svelte parsing, script extraction, template-driven links)
   -> core/islands.go           (connected components + cohesion)
   -> core/seams.go             (edge-cut seams + articulation points)
 ```
@@ -88,7 +90,8 @@ Key packages:
 
 - `core/`: language-agnostic graph primitives and algorithms
 - `frontend/`: language frontend interfaces + runtime registry
-- `languages/typescript/`: concrete frontend implementation
+- `languages/typescript/`: concrete TypeScript frontend implementation
+- `languages/svelte/`: concrete Svelte frontend implementation
 
 For a full architecture walkthrough, see [`ONBOARDING.md`](./ONBOARDING.md).
 
@@ -110,7 +113,7 @@ go run . -report-out ./my-report.txt <directory>
 
 Behavior:
 
-1. recursively discovers files by **registered frontend extensions** (currently `.ts`, `.tsx`, `.mts`, `.cts`)
+1. recursively discovers files by **registered frontend extensions** (currently `.ts`, `.tsx`, `.mts`, `.cts`, `.svelte`)
 2. runs analysis for each discovered file
 3. writes per-file JSON sections into one report file
 4. prints processed/failed counts when done

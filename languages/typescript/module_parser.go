@@ -349,7 +349,7 @@ func (ctx *moduleParseContext) collectIdentifierNames(root *tree_sitter.Node) []
 
 func (ctx *moduleParseContext) collectBindingIdentifiers(root *tree_sitter.Node) []string {
 	return ctx.collectNamesByKind(root, func(kind string) bool {
-		return kind == "identifier"
+		return kind == "identifier" || kind == "shorthand_property_identifier_pattern"
 	})
 }
 

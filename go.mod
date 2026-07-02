@@ -3,6 +3,7 @@ module ts-cohesion
 go 1.26.3
 
 require (
+	github.com/tree-sitter-grammars/tree-sitter-svelte v1.0.2
 	github.com/tree-sitter/go-tree-sitter v0.25.0
 	github.com/tree-sitter/tree-sitter-typescript v0.23.2
 )

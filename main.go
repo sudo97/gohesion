@@ -13,6 +13,7 @@ import (
 
 	"ts-cohesion/core"
 	"ts-cohesion/frontend"
+	"ts-cohesion/languages/svelte"
 	"ts-cohesion/languages/typescript"
 )
 
@@ -226,6 +227,9 @@ func analyzeFile(path string, maxCut int, minCluster int, registry *frontend.Reg
 func newDefaultFrontendRegistry() (*frontend.Registry, error) {
 	registry := frontend.NewRegistry()
 	if err := registry.Register(typescript.NewFrontend()); err != nil {
+		return nil, err
+	}
+	if err := registry.Register(svelte.NewFrontend()); err != nil {
 		return nil, err
 	}
 	return registry, nil
