@@ -392,12 +392,45 @@ func collectLocalBindings(root *tree_sitter.Node, code []byte) map[string]struct
 			addBindingNames(locals, n.ChildByFieldName("name"), code)
 		default:
 			if isFunctionLikeNode(n.Kind()) {
-				addBindingNames(locals, n.ChildByFieldName("parameters"), code)
+				addFunctionParameterBindingNames(locals, n, code)
 			}
 		}
 	})
 
 	return locals
+}
+
+func addFunctionParameterBindingNames(dst map[string]struct{}, fn *tree_sitter.Node, code []byte) {
+	if fn == nil {
+		return
+	}
+
+	if params := fn.ChildByFieldName("parameters"); params != nil {
+		for i := uint(0); i < params.NamedChildCount(); i++ {
+			param := params.NamedChild(i)
+			if param == nil {
+				continue
+			}
+
+			if pattern := param.ChildByFieldName("pattern"); pattern != nil {
+				addBindingNames(dst, pattern, code)
+				continue
+			}
+
+			if name := param.ChildByFieldName("name"); name != nil {
+				addBindingNames(dst, name, code)
+				continue
+			}
+
+			if isBindingPatternKind(param.Kind()) {
+				addBindingNames(dst, param, code)
+			}
+		}
+	}
+
+	if singleParam := fn.ChildByFieldName("parameter"); singleParam != nil {
+		addBindingNames(dst, singleParam, code)
+	}
 }
 
 func addBindingNames(dst map[string]struct{}, root *tree_sitter.Node, code []byte) {
@@ -433,6 +466,15 @@ func walkNamedNodes(root *tree_sitter.Node, visit func(*tree_sitter.Node)) {
 func isFunctionLikeNode(kind string) bool {
 	switch kind {
 	case "function_declaration", "function", "arrow_function", "generator_function", "method_definition":
+		return true
+	default:
+		return false
+	}
+}
+
+func isBindingPatternKind(kind string) bool {
+	switch kind {
+	case "identifier", "object_pattern", "array_pattern", "assignment_pattern", "rest_pattern":
 		return true
 	default:
 		return false

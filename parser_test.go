@@ -83,6 +83,33 @@ func TestParseEntriesFromString_Consts(t *testing.T) {
 	assertDepsByDeclPrefix(t, entries, "const ACTUAL", "const BASE", "const LIMIT")
 }
 
+func TestParseEntriesFromString_KeyofTypeofParam_DoesNotHideModuleReference(t *testing.T) {
+	src := `
+	const serviceUrls = {
+	  personnel: new Map<string, string>(),
+	};
+
+	function getServiceUrl(serviceType: keyof typeof serviceUrls, env: string): string {
+	  const url = serviceUrls[serviceType].get(env);
+	  if (!url) {
+	    throw new Error(env);
+	  }
+	  return url;
+	}
+	`
+
+	entries, err := ParseEntriesFromString(src)
+	if err != nil {
+		t.Fatalf("parse failed: %v", err)
+	}
+
+	assertHasDeclPrefix(t, entries, "const serviceUrls")
+	assertHasDeclPrefix(t, entries, "function getServiceUrl")
+
+	assertDepsByDeclPrefix(t, entries, "const serviceUrls")
+	assertDepsByDeclPrefix(t, entries, "function getServiceUrl", "const serviceUrls")
+}
+
 func TestParseEntriesFromString_ClassesModuleLevelOnly(t *testing.T) {
 	src := `
 	type UserId = string;
