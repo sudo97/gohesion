@@ -162,7 +162,7 @@ func appendImportDeclarations(node *tree_sitter.Node, cursor *tree_sitter.TreeCu
 	}
 
 	appendDefaultImportDeclaration(importClause, cursor, code, decls, nextID)
-	appendNamespaceImportDeclaration(importClause, code, decls, nextID)
+	appendNamespaceImportDeclaration(importClause, cursor, code, decls, nextID)
 	appendNamedImportDeclarations(importClause, code, decls, nextID)
 }
 
@@ -176,19 +176,20 @@ func appendDefaultImportDeclaration(importClause *tree_sitter.Node, cursor *tree
 	}
 }
 
-func appendNamespaceImportDeclaration(importClause *tree_sitter.Node, code []byte, decls *[]declaration, nextID *int) {
+func appendNamespaceImportDeclaration(importClause *tree_sitter.Node, cursor *tree_sitter.TreeCursor, code []byte, decls *[]declaration, nextID *int) {
 	ns := childByKindOrField(importClause, "namespace_import", "namespace_import")
 	if ns == nil {
 		return
 	}
 
-	for i := uint(0); i < ns.NamedChildCount(); i++ {
-		child := ns.NamedChild(i)
-		if child == nil || child.Kind() != "identifier" {
+	for _, child := range ns.NamedChildren(cursor) {
+		if child.Kind() != "identifier" {
 			continue
 		}
-		appendImportDeclarationForName(nodeName(child, code), child, decls, nextID)
+		appendImportDeclarationForName(nodeName(&child, code), &child, decls, nextID)
 		return
+	}
+	for i := uint(0); i < ns.NamedChildCount(); i++ {
 	}
 }
 
@@ -198,6 +199,7 @@ func appendNamedImportDeclarations(importClause *tree_sitter.Node, code []byte, 
 		return
 	}
 
+	// ILLIA: FIXME
 	for i := uint(0); i < namedImports.NamedChildCount(); i++ {
 		spec := namedImports.NamedChild(i)
 		if spec == nil || spec.Kind() != "import_specifier" {
@@ -238,6 +240,7 @@ func childByKindOrField(node *tree_sitter.Node, fieldName string, kind string) *
 	if byField := node.ChildByFieldName(fieldName); byField != nil {
 		return byField
 	}
+	// ILLIA: FIXME
 	for i := uint(0); i < node.NamedChildCount(); i++ {
 		child := node.NamedChild(i)
 		if child != nil && child.Kind() == kind {
@@ -252,6 +255,7 @@ func appendConstDeclarations(node *tree_sitter.Node, code []byte, decls *[]decla
 		return
 	}
 
+	// ILLIA: FIXME
 	for i := uint(0); i < node.NamedChildCount(); i++ {
 		declarator := node.NamedChild(i)
 		if declarator == nil || declarator.Kind() != "variable_declarator" {
@@ -394,6 +398,8 @@ func addFunctionParameterBindingNames(dst map[string]struct{}, fn *tree_sitter.N
 
 	if params := fn.ChildByFieldName("parameters"); params != nil {
 		for i := uint(0); i < params.NamedChildCount(); i++ {
+			// ILLIA: FIXME
+
 			param := params.NamedChild(i)
 			if param == nil {
 				continue
@@ -442,6 +448,8 @@ func walkNamedNodes(root *tree_sitter.Node, visit func(*tree_sitter.Node)) {
 		visit(n)
 
 		for i := uint(0); i < n.NamedChildCount(); i++ {
+			// ILLIA: FIXME
+
 			child := n.NamedChild(i)
 			if child != nil {
 				stack = append(stack, child)
