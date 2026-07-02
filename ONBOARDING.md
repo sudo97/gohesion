@@ -1,71 +1,111 @@
 # go-rough Onboarding
 
-This document explains the current structure of the project, main data types, implemented algorithms, and the development process we follow.
+This document describes the **current** codebase layout and architecture of go-rough.
+
+> Naming note: product name is **go-rough**. The Go module path is currently `ts-cohesion`, so imports in code still use `ts-cohesion/...`.
 
 ---
 
-## 1. What this project does
+## 1) What the project does
 
-`ts-cohesion` analyzes TypeScript source and builds dependency graphs to answer:
+go-rough analyzes a TypeScript/TSX source file and produces dependency-graph insights at two levels:
 
-1. **Module-level cohesion**
-   - How declarations in a file form islands (connected components)
-2. **Weak links / seams**
-   - Where a small cut (1-2 edges by default) can split a graph into meaningful parts
-3. **Class-level cohesion/seams**
-   - Same analysis but inside each class (member graph)
+1. **Module level**
+   - declarations/imports become graph nodes (`Entry`)
+   - dependency references become edges (`Deps`)
+   - nodes are grouped into connected components (**islands**)
+   - weak bridges are detected as small edge cuts (**seams**)
 
-The tool supports both:
+2. **Class level**
+   - class members become nodes
+   - member references (`this.x`, `ClassName.x`) become edges
+   - islands/cohesion/seams are computed per class
 
-- human-readable ASCII output
-- machine-readable JSON output
+Outputs are available as:
+
+- ASCII tables (default)
+- JSON (`--json`)
 
 ---
 
-## 2. Project layout
+## 2) Project layout (current)
+
+```text
+.
+├── main.go
+├── core/
+│   ├── entry.go
+│   ├── islands.go
+│   └── seams.go
+├── frontend/
+│   ├── interface.go
+│   └── registry.go
+├── languages/
+│   └── typescript/
+│       ├── frontend.go
+│       ├── module_parser.go
+│       ├── class_analysis.go
+│       └── ast_helpers.go
+├── README.md
+└── ONBOARDING.md
+```
+
+### Responsibilities by package
 
 - `main.go`
-  - CLI entry point
-  - reads file input
-  - runs module + class analysis
-  - formats JSON/ASCII output
+  - CLI parsing and validation
+  - frontend registry initialization
+  - file analysis orchestration
+  - directory report generation orchestration
+  - rendering JSON / ASCII output
 
-- `parser.go`
-  - parses TS/TSX source (tree-sitter)
-  - extracts module-level `[]Entry`
-  - resolves declaration dependencies
-  - supports declarations and imports used in tests
+- `core/` (language-agnostic analysis)
+  - `Entry` model and `Islands` cohesion metric
+  - connected-components grouping (Union-Find)
+  - seam detection (small undirected edge cuts)
+  - articulation-point detection (Tarjan low-link)
 
-- `islands.go`
-  - graph grouping into connected components (Union-Find)
-  - cohesion metric on groups
+- `frontend/` (language abstraction)
+  - `Frontend` interface for module parsing
+  - optional `NestedUnitAnalyzer` interface for class-like units
+  - registry with extension-based language dispatch
 
-- `seams.go`
-  - seam detection (`FindEdgeSeams`) via small edge cuts
-  - articulation points (`FindArticulationPoints`)
-
-- `class_analysis.go`
-  - extracts class members into entries
-  - resolves member-to-member deps (`this.member`, `ClassName.member`)
-  - handles constructor parameter properties as fields
-  - runs islands/seams per class
-
-- `*_test.go`
-  - behavior tests for each subsystem
-  - tests are the primary spec
-
-- `generate_report.sh`
-  - batch-run analyzer over directory tree of `.ts` files
-  - writes combined `report` file
-
-- `README.md`
-  - usage docs and mutation testing usage
+- `languages/typescript/` (concrete frontend)
+  - tree-sitter TSX parser integration
+  - module declaration/import extraction + deps
+  - class member extraction + deps
+  - adapter implementing frontend interfaces
 
 ---
 
-## 3. Core data types
+## 3) End-to-end runtime flow
 
-### 3.1 `Entry` (`islands.go`)
+`main.go` drives this pipeline:
+
+1. Parse CLI flags:
+   - `--json`
+   - `-max-cut`
+   - `-min-cluster`
+   - `-table-max-col`
+   - `-report-out` (optional; defaults to stdout in directory mode)
+2. Build frontend registry and register TypeScript frontend.
+3. Inspect input path type.
+4. If input is a **file**:
+   - resolve frontend by extension (`Registry.ByPath`)
+   - parse entries via `Frontend.ParseEntries`
+   - optionally run nested-unit analysis (`NestedUnitAnalyzer`)
+   - compute islands/cohesion and seam details
+   - emit JSON (`--json`) or ASCII
+5. If input is a **directory**:
+   - collect files recursively by all registered frontend extensions
+   - analyze each file
+   - append each result as JSON into one combined report destination (`stdout` by default or file via `-report-out`)
+
+---
+
+## 4) Core domain types
+
+### `core.Entry` (`core/entry.go`)
 
 ```go
 type Entry struct {
@@ -77,243 +117,326 @@ type Entry struct {
 }
 ```
 
-- `Id`: unique declaration/member node id in current graph
-- `Decl`: label (`const X`, `type Y`, `method foo`, `field bar`, `import Baz`, ...)
-- `Line`,`Col`: source location of declaration
-- `Deps`: ids of nodes this node depends on
+- `Id`: unique node id within one analyzed graph
+- `Decl`: display label (`const x`, `method foo`, `import Bar`, ...)
+- `Line`, `Col`: 1-based source location
+- `Deps`: IDs this entry depends on
 
-### 3.2 `Islands`
+### `core.Islands`
 
 ```go
 type Islands [][]Entry
 ```
 
-- each inner slice is one connected component (island)
+Each inner slice is one connected component.
 
-### 3.3 Class analysis types (`class_analysis.go`)
+### `frontend.UnitAnalysis` (`frontend/interface.go`)
 
 ```go
-type ClassAnalysis struct {
-    ClassName string
-    Members   []Entry
-    Islands   Islands
-    Seams     []Islands
+type UnitAnalysis struct {
+    Kind    UnitKind
+    Name    string
+    Entries []core.Entry
+    Islands core.Islands
+    Seams   []core.Islands
 }
 ```
 
-- `Members`: class graph nodes as `Entry`
-- `Islands`: connected components in class graph
-- `Seams`: candidate 2-way partitions found by edge-cut analysis
+Current `UnitKind` values:
 
-### 3.4 Output DTOs (`main.go`)
+- `class`
 
-- `outputMember`, `outputCutEdge`, `outputSeam`, `outputGroup`, `outputClass`, `analysisOutput`
-- these are serialized to JSON and rendered in ASCII tables
+### CLI output DTOs (`main.go`)
+
+- `analysisOutput`
+- `outputClass`
+- `outputGroup`
+- `outputSeam`
+- `outputCutEdge`
+- `outputMember`
+
+These DTOs back both JSON serialization and ASCII rendering.
 
 ---
 
-## 4. Implemented algorithms
+## 5) Algorithms in `core/`
 
-## 4.1 Parsing and dependency extraction
+## 5.1 Connected components: `GroupIslands` (`core/islands.go`)
 
-Parser uses tree-sitter TypeScript grammar (`LanguageTSX`).
+Implementation uses Union-Find (Disjoint Set Union):
 
-### Module-level extraction (`parser.go`)
+- path compression
+- union by rank
+- union applied for each dependency edge `entry.Id -> depId` when dep exists
 
-Current top-level extraction includes:
+Output group order is stable by first-seen root traversal.
+
+### Complexity
+
+Near-linear in practice for typical graph sizes.
+
+---
+
+## 5.2 Cohesion: `Islands.Cohesion()` (`core/entry.go`)
+
+Formula:
+
+`sum((|island_i| / total)^2)`
+
+Interpretation:
+
+- `1.0` when all entries belong to one island
+- lower values when split across similarly sized islands
+- for equal island count, larger dominant island => higher cohesion
+
+For empty input, cohesion returns `1`.
+
+---
+
+## 5.3 Seam detection: `FindEdgeSeams` (`core/seams.go`)
+
+Purpose: find weak links where a small cut disconnects a component.
+
+Approach:
+
+1. Build undirected graph projection from `Entry` dependencies.
+2. Compute connected components.
+3. For each component, enumerate edge combinations of size `k=1..maxCutSize`.
+4. Remove a candidate cut and recompute components.
+5. Keep candidate when split is exactly 2 components and each side size `>= minClusterSize`.
+6. Canonicalize and deduplicate partitions.
+
+Returns seams as `[]Islands`, where each seam is exactly two groups.
+
+### Determinism
+
+Results are sorted using canonical partition keys for reproducible output.
+
+---
+
+## 5.4 Articulation points: `FindArticulationPoints` (`core/seams.go`)
+
+Implements DFS low-link articulation detection (Tarjan style) over the undirected graph.
+
+- returns entries whose removal disconnects the graph
+- currently available in core API
+- not currently surfaced in CLI output
+
+---
+
+## 6) Frontend abstraction layer (`frontend/`)
+
+### `Frontend` interface
+
+```go
+type Frontend interface {
+    LanguageID() string
+    Extensions() []string
+    ParseEntries(src string) ([]core.Entry, error)
+}
+```
+
+### Optional nested analysis
+
+```go
+type NestedUnitAnalyzer interface {
+    AnalyzeUnitsFromString(src string, opts AnalysisOptions) ([]UnitAnalysis, error)
+}
+```
+
+`main.go` detects this capability by type assertion and runs nested analysis only when supported.
+
+### Registry behavior (`frontend/registry.go`)
+
+- registers frontends by normalized language id
+- indexes extension ownership (`.ts`, `.tsx`, etc.)
+- prevents duplicate language IDs and duplicate extension owners
+- resolves frontend by file extension from path
+- reports `SupportedLanguages()` for user-facing errors
+
+---
+
+## 7) TypeScript frontend internals (`languages/typescript/`)
+
+## 7.1 Adapter (`frontend.go`)
+
+`TSXFrontend` implements both:
+
+- `frontend.Frontend` (module parsing)
+- `frontend.NestedUnitAnalyzer` (class analysis)
+
+Language metadata:
+
+- `LanguageID() => "typescript"`
+- extensions: `.ts`, `.tsx`, `.mts`, `.cts`
+
+---
+
+## 7.2 Module parser (`module_parser.go`)
+
+Parser setup:
+
+- tree-sitter parser with `LanguageTSX`
+
+Extraction includes top-level:
 
 - `type_alias_declaration` -> `type X`
 - `interface_declaration` -> `interface X`
 - `enum_declaration` -> `enum X`
 - `function_declaration` -> `function X`
 - `class_declaration` -> `class X`
-- `lexical_declaration` (`const`) -> `const X`
-  - supports destructuring (`const [a,b]`, `const {a,b}` => separate entries)
-- `import_statement`
-  - default/named/namespace imports (aliases included)
-  - imported symbols become nodes (`import Foo`)
+- `lexical_declaration` limited to `const` -> `const X`
+- `import_statement` -> import nodes:
+  - default import
+  - namespace import
+  - named imports (alias-aware)
+- handles `export_statement` by recursively extracting wrapped declarations
 
-Dependency resolution:
+Const destructuring support:
 
-- collect identifiers/type_identifiers used in declaration scope
-- remove local bindings (params/local vars)
-- map remaining names to known declarations/imports
-- produce `Deps` as sorted unique ids
+- binding identifiers are extracted recursively from patterns (`object_pattern`, `array_pattern`, rest/assignment patterns)
 
-### Class-level extraction (`class_analysis.go`)
+Dependency resolution strategy:
 
-Members extracted from class body:
+1. Build declaration name -> id index.
+2. Collect all identifier/type_identifier names within declaration scope.
+3. Collect local bindings (locals + function parameters).
+4. Exclude local names.
+5. Link remaining names to known declarations/import nodes.
+6. Dedupe and sort dep IDs.
 
-- methods (including constructor)
-- fields/properties
-- constructor parameter properties (`private/readonly ...`) as synthetic fields
+This is name-based resolution (no TypeScript type checker).
+
+---
+
+## 7.3 Class analysis (`class_analysis.go`)
+
+Top-level class discovery:
+
+- direct `class_declaration`
+- class declarations wrapped in `export_statement`
+
+Member extraction supports:
+
+- methods (`method_definition`)
+- fields/properties (`public_field_definition`, `field_definition`, `property_definition`)
+- constructor parameter properties as synthetic fields
+  - detects accessibility modifiers or `readonly`
+
+Special constructor handling:
+
+- adds synthetic field nodes for parameter properties
+- adds explicit `constructor` member node
+- constructor dependencies include parameter-property fields
 
 Class member dependencies:
 
-- references from `this.member`
-- references from `ClassName.member` (static access)
-- constructor implicitly depends on its parameter-property fields
+- references from `member_expression` and `optional_member_expression`
+- only when object is `this` or class name (`ClassName.member`)
+- deduped and sorted
 
-Then class member graph is analyzed with same islands/seams logic.
+Per class, analyzer computes:
 
----
-
-## 4.2 Island detection (connected components)
-
-`GroupIslands(entries)` uses Union-Find (Disjoint Set Union):
-
-- parent + rank arrays
-- path compression + union by rank
-- unions by dependency links
-- outputs stable group order by first-seen root
-
-Complexity: near-linear in practice.
+- `Members` (`[]core.Entry`)
+- `Islands` (`core.GroupIslands`)
+- `Seams` (`core.FindEdgeSeams` on each island)
 
 ---
 
-## 4.3 Cohesion metric
+## 8) CLI behavior and output assembly (`main.go`)
 
-`Islands.Cohesion()` computes:
+## 8.1 Validation rules
 
-`cohesion = Σ (|group_i| / total)^2`
+CLI requires exactly one positional path argument.
 
-Interpretation:
+- `-max-cut` must be `> 0`
+- `-min-cluster` must be `> 0`
 
-- `1.0` if all nodes are in one island
-- lower when split into multiple similarly-sized groups
-- size-aware (unbalanced splits retain higher cohesion than balanced splits)
-
----
-
-## 4.4 Seam detection (`FindEdgeSeams`)
-
-Purpose:
-
-- find weak links where removing small number of edges splits graph
-
-Approach:
-
-1. build undirected projection of dependency graph
-2. per connected component, enumerate edge combinations of size `k=1..maxCutSize`
-3. remove candidate edges and recompute components
-4. keep candidates that:
-   - split into exactly 2 components
-   - both sides satisfy `minClusterSize`
-5. deduplicate partitions
-
-Output seam is represented as `Islands` with exactly two groups.
+Invalid usage exits with status `2`.
 
 ---
 
-## 4.5 Articulation points
+## 8.2 Group/seam output construction
 
-`FindArticulationPoints` uses DFS low-link (Tarjan-style) on undirected graph to detect nodes whose removal disconnects component.
+`buildOutputGroups(entries, islands, maxCut, minCluster)`:
 
-Used as optional gateway indicator.
+1. create one `outputGroup` per island with sorted members
+2. recompute seams per island via `core.FindEdgeSeams`
+3. for each seam partition, compute cross-cut edges from original entry deps
+4. sort cut edges for deterministic output
 
----
-
-## 5. CLI behavior
-
-Main command:
-
-```sh
-go run . [flags] <path-to-typescript-file>
-```
-
-Key flags:
-
-- `--json` -> JSON output
-- `-max-cut` (default `2`)
-- `-min-cluster` (default `3`)
-- `-table-max-col` (ASCII wrapping width; `0` disables wrapping)
-
-JSON includes:
-
-- module-level: `numGroups`, `cohesion`, `groups[]` (members + seams)
-- class-level: `classes[]` each with own `numGroups`, `cohesion`, `groups[]`
+Cut edge reconstruction treats graph as undirected in presentation (`A <-> B`) and deduplicates by ordered node IDs.
 
 ---
 
-## 6. Development process we follow
+## 8.3 ASCII renderer
 
-We use an iterative, test-first workflow.
+ASCII output sections:
 
-### 6.1 TDD-first for new behavior
+- analysis summary (file, numGroups, cohesion)
+- module islands table
+- module seams table
+- per-class section with islands + seams tables
 
-Typical sequence:
+Table engine supports:
 
-1. add test describing desired behavior
-2. run tests and confirm failure (red)
-3. implement minimal behavior
-4. run tests and confirm pass (green)
-5. refactor while keeping tests green
+- configurable per-column wrapping (`-table-max-col`)
+- multi-line cells
+- deterministic formatting for snapshots/human scanning
 
-This has been used for:
+## 8.4 Directory report mode
 
-- seam detection
-- class analysis
-- static member support
-- constructor parameter properties
-- import-as-node support
-- destructuring support
+When CLI input path is a directory, `main.go` switches to report mode:
 
-### 6.2 Mutation testing for test quality
+- recursively scans files by currently registered frontend extensions
+- analyzes each discovered file with the same analysis pipeline
+- writes a combined report to `stdout` by default (or to file if `-report-out` is set)
 
-Tool: Gremlins
+Report format:
 
-Run:
+- header with report name, generation timestamp, and target directory
+- repeated per-file sections:
+  - separator + `FILE: <absolute path>`
+  - pretty JSON analysis result
+  - or explicit error block if a file fails to analyze
 
-```sh
-~/go/bin/gremlins unleash . -E main.go --workers 1 --test-cpu 1
-```
+The CLI prints a final summary with processed and failed counts.
 
-Targets:
+---
 
-- prefer 0 lived mutants
-- prefer 0 not-covered mutants in core logic
+## 9) Extension architecture: adding a new language frontend
 
-### 6.3 Code health checks
+Minimal steps:
 
-CodeScene is used to identify maintainability hotspots and guide refactoring.
+1. Add package under `languages/<lang>/`.
+2. Implement `frontend.Frontend`:
+   - language ID
+   - extension list
+   - `ParseEntries`
+3. Optionally implement `frontend.NestedUnitAnalyzer`.
+4. Register it in `newDefaultFrontendRegistry()` in `main.go`.
+5. Add unit tests for parser + registry behavior.
 
-### 6.4 Validation before finishing work
+Because `core` is language-agnostic, no changes to islands/seams/cohesion are required.
 
-At minimum:
+---
+
+## 10) Testing and development process
+
+Current test files:
+
+- `core/islands_test.go`
+- `core/seams_test.go`
+- `frontend/registry_test.go`
+- `languages/typescript/*_test.go`
+
+Recommended validation:
 
 ```sh
 go test ./...
 ```
 
-When relevant:
-
-- run analyzer command on real files
-- verify output structure and semantics manually
-
----
-
-## 7. Current assumptions and limitations
-
-- Analysis is per file input (single-file CLI invocation)
-- Graph semantics are name-based within analyzed scope
-- Class-level v1 focuses on explicit references (`this.*`, `ClassName.*`)
-- No full TypeScript type-checker symbol resolution yet
-- Seams are edge-cut based and may still need domain filtering in some codebases
-
----
-
-## 8. Quick start for contributors
-
-1. Read `README.md` for CLI usage
-2. Read tests matching your area (`parser_test.go`, `class_analysis_test.go`, `seams_test.go`)
-3. Implement via TDD (add/adjust tests first)
-4. Run:
-
-```sh
-go test ./...
-```
-
-5. Optionally run mutation checks:
+Mutation testing:
 
 ```sh
 ~/go/bin/gremlins unleash . -E main.go --workers 1 --test-cpu 1
@@ -321,10 +444,20 @@ go test ./...
 
 ---
 
-## 9. Suggested next improvements
+## 11) Current limitations / behavior notes
 
-- richer symbol resolution (reduce name-collision false links)
-- optional edge direction display in seam cut edges
-- optional filtering/ranking of seams by score
-- coupling-analysis mode based on `CouplingMetricsSpec.md`
-- editor/protocol integration (MCP/LSP) when needed
+- Single-file analysis (no multi-file project graph).
+- Dependency resolution is AST/name-based, not type-checker-backed.
+- Articulation points exist in core API but are not printed by CLI.
+- `frontend.UnitAnalysis.Seams` is produced by TS frontend, while CLI currently recomputes seams from `Entries + Islands` for output.
+- Directory report output is a concatenated human-readable report with per-file JSON blocks (not a single strict JSON document).
+
+---
+
+## 12) Quick contributor workflow
+
+1. Read this doc + `README.md`.
+2. Locate relevant tests first.
+3. Implement via small, focused changes.
+4. Run `go test ./...`.
+5. Optionally run mutation testing for critical logic.

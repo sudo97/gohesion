@@ -4,9 +4,12 @@ import (
 	"encoding/json"
 	"flag"
 	"fmt"
+	"io"
 	"os"
+	"path/filepath"
 	"sort"
 	"strings"
+	"time"
 
 	"ts-cohesion/core"
 	"ts-cohesion/frontend"
@@ -62,6 +65,7 @@ type cliOptions struct {
 	maxCut      int
 	minCluster  int
 	tableMaxCol int
+	reportOut   string
 	path        string
 }
 
@@ -80,7 +84,33 @@ func main() {
 		handleUsageError(err)
 	}
 
-	result, err := analyzeFile(opts.path, opts.maxCut, opts.minCluster)
+	registry, err := newDefaultFrontendRegistry()
+	if err != nil {
+		fmt.Fprintf(os.Stderr, "error initializing language frontends: %v\n", err)
+		os.Exit(1)
+	}
+
+	inputInfo, err := os.Stat(opts.path)
+	if err != nil {
+		fmt.Fprintf(os.Stderr, "error reading input path: %v\n", err)
+		os.Exit(1)
+	}
+
+	if inputInfo.IsDir() {
+		summary, err := generateDirectoryReport(opts.path, opts.reportOut, opts.maxCut, opts.minCluster, registry)
+		if err != nil {
+			fmt.Fprintf(os.Stderr, "%v\n", err)
+			os.Exit(1)
+		}
+		if summary.ReportPath == "stdout" {
+			fmt.Fprintf(os.Stderr, "Done. Processed %d supported source files (%d failed). Report written to: stdout\n", summary.Processed, summary.Failed)
+		} else {
+			fmt.Fprintf(os.Stderr, "Done. Processed %d supported source files (%d failed). Report written to: %s\n", summary.Processed, summary.Failed, summary.ReportPath)
+		}
+		return
+	}
+
+	result, err := analyzeFile(opts.path, opts.maxCut, opts.minCluster, registry)
 	if err != nil {
 		fmt.Fprintf(os.Stderr, "%v\n", err)
 		os.Exit(1)
@@ -98,10 +128,11 @@ func main() {
 }
 
 func parseCLIOptions() (cliOptions, error) {
-	jsonOut := flag.Bool("json", false, "Emit machine-readable JSON")
+	jsonOut := flag.Bool("json", false, "Emit machine-readable JSON (file mode)")
 	maxCut := flag.Int("max-cut", 2, "Maximum number of edges to cut when searching for seams")
 	minCluster := flag.Int("min-cluster", 3, "Minimum number of entries required on each side of a seam")
 	tableMaxCol := flag.Int("table-max-col", 60, "Max width per column in ASCII table output (0 = no wrapping)")
+	reportOut := flag.String("report-out", "", "Report output path when input is a directory (default: stdout)")
 
 	configureUsage()
 	flag.Parse()
@@ -115,13 +146,16 @@ func parseCLIOptions() (cliOptions, error) {
 		maxCut:      *maxCut,
 		minCluster:  *minCluster,
 		tableMaxCol: *tableMaxCol,
+		reportOut:   *reportOut,
 		path:        flag.Arg(0),
 	}, nil
 }
 
 func configureUsage() {
 	flag.Usage = func() {
-		fmt.Fprintf(flag.CommandLine.Output(), "Usage: %s [options] <path-to-source-file>\n\n", os.Args[0])
+		fmt.Fprintf(flag.CommandLine.Output(), "Usage: %s [options] <path-to-source-file-or-directory>\n\n", os.Args[0])
+		fmt.Fprintf(flag.CommandLine.Output(), "If input is a file, the CLI prints ASCII output by default (or JSON with --json).\n")
+		fmt.Fprintf(flag.CommandLine.Output(), "If input is a directory, the CLI writes a combined report to stdout by default (or to a file via -report-out).\n\n")
 		fmt.Fprintf(flag.CommandLine.Output(), "Options:\n")
 		flag.PrintDefaults()
 	}
@@ -154,18 +188,13 @@ func handleUsageError(err error) {
 	os.Exit(2)
 }
 
-func analyzeFile(path string, maxCut int, minCluster int) (analysisOutput, error) {
+func analyzeFile(path string, maxCut int, minCluster int, registry *frontend.Registry) (analysisOutput, error) {
 	data, err := os.ReadFile(path)
 	if err != nil {
 		return analysisOutput{}, fmt.Errorf("error reading file: %w", err)
 	}
 
 	src := string(data)
-	registry, err := newDefaultFrontendRegistry()
-	if err != nil {
-		return analysisOutput{}, fmt.Errorf("error initializing language frontends: %w", err)
-	}
-
 	languageFrontend, ok := registry.ByPath(path)
 	if !ok {
 		supported := strings.Join(registry.SupportedLanguages(), ", ")
@@ -203,9 +232,179 @@ func newDefaultFrontendRegistry() (*frontend.Registry, error) {
 }
 
 func writeJSON(result analysisOutput) error {
-	encoder := json.NewEncoder(os.Stdout)
+	return writeJSONTo(os.Stdout, result)
+}
+
+func writeJSONTo(w io.Writer, result analysisOutput) error {
+	encoder := json.NewEncoder(w)
 	encoder.SetIndent("", "  ")
 	return encoder.Encode(result)
+}
+
+type reportSummary struct {
+	Processed  int
+	Failed     int
+	ReportPath string
+}
+
+func generateDirectoryReport(inputDir string, reportOut string, maxCut int, minCluster int, registry *frontend.Registry) (reportSummary, error) {
+	targetDir, err := filepath.Abs(inputDir)
+	if err != nil {
+		return reportSummary{}, fmt.Errorf("error resolving input directory: %w", err)
+	}
+
+	writer, reportLabel, closeFn, err := reportDestination(reportOut)
+	if err != nil {
+		return reportSummary{}, err
+	}
+	defer closeFn()
+
+	files, err := collectSupportedFiles(targetDir, registry)
+	if err != nil {
+		return reportSummary{}, fmt.Errorf("error collecting source files: %w", err)
+	}
+
+	if err := writeReportHeader(writer, targetDir); err != nil {
+		return reportSummary{}, err
+	}
+
+	summary := reportSummary{Processed: len(files), ReportPath: reportLabel}
+
+	for _, filePath := range files {
+		if err := writeReportFileHeader(writer, filePath); err != nil {
+			return reportSummary{}, err
+		}
+
+		result, err := analyzeFile(filePath, maxCut, minCluster, registry)
+		if err != nil {
+			summary.Failed++
+			if writeErr := writeReportFileError(writer, filePath, err); writeErr != nil {
+				return reportSummary{}, writeErr
+			}
+			continue
+		}
+
+		if err := writeJSONTo(writer, result); err != nil {
+			return reportSummary{}, fmt.Errorf("error writing report json for %q: %w", filePath, err)
+		}
+		if _, err := io.WriteString(writer, "\n"); err != nil {
+			return reportSummary{}, fmt.Errorf("error finalizing report section for %q: %w", filePath, err)
+		}
+	}
+
+	if len(files) == 0 {
+		if _, err := io.WriteString(writer, "No supported source files found under: "+targetDir+"\n"); err != nil {
+			return reportSummary{}, fmt.Errorf("error writing empty report message: %w", err)
+		}
+	}
+
+	return summary, nil
+}
+
+func collectSupportedFiles(dir string, registry *frontend.Registry) ([]string, error) {
+	supportedExts := supportedExtensions(registry)
+	files := make([]string, 0)
+
+	err := filepath.WalkDir(dir, func(path string, d os.DirEntry, walkErr error) error {
+		if walkErr != nil {
+			return walkErr
+		}
+		if d.IsDir() {
+			return nil
+		}
+
+		ext := strings.ToLower(filepath.Ext(path))
+		if _, ok := supportedExts[ext]; !ok {
+			return nil
+		}
+
+		files = append(files, path)
+		return nil
+	})
+	if err != nil {
+		return nil, err
+	}
+
+	sort.Strings(files)
+	return files, nil
+}
+
+func reportDestination(reportOut string) (io.Writer, string, func(), error) {
+	if strings.TrimSpace(reportOut) == "" {
+		return os.Stdout, "stdout", func() {}, nil
+	}
+
+	reportPath, err := filepath.Abs(reportOut)
+	if err != nil {
+		return nil, "", nil, fmt.Errorf("error resolving report output path: %w", err)
+	}
+
+	f, err := os.Create(reportPath)
+	if err != nil {
+		return nil, "", nil, fmt.Errorf("error creating report file: %w", err)
+	}
+
+	closeFn := func() {
+		_ = f.Close()
+	}
+	return f, reportPath, closeFn, nil
+}
+
+func supportedExtensions(registry *frontend.Registry) map[string]struct{} {
+	extensions := map[string]struct{}{}
+	for _, languageID := range registry.SupportedLanguages() {
+		f, ok := registry.ByLanguage(languageID)
+		if !ok {
+			continue
+		}
+		for _, ext := range f.Extensions() {
+			normalized := strings.ToLower(strings.TrimSpace(ext))
+			if normalized == "" {
+				continue
+			}
+			if !strings.HasPrefix(normalized, ".") {
+				normalized = "." + normalized
+			}
+			extensions[normalized] = struct{}{}
+		}
+	}
+	return extensions
+}
+
+func writeReportHeader(w io.Writer, targetDir string) error {
+	if _, err := io.WriteString(w, "go-rough report\n"); err != nil {
+		return fmt.Errorf("error writing report header: %w", err)
+	}
+	if _, err := io.WriteString(w, "generated_at: "+time.Now().UTC().Format(time.RFC3339)+"\n"); err != nil {
+		return fmt.Errorf("error writing report timestamp: %w", err)
+	}
+	if _, err := io.WriteString(w, "target_dir: "+targetDir+"\n\n"); err != nil {
+		return fmt.Errorf("error writing report target dir: %w", err)
+	}
+	return nil
+}
+
+func writeReportFileHeader(w io.Writer, path string) error {
+	if _, err := io.WriteString(w, "================================================================================\n"); err != nil {
+		return fmt.Errorf("error writing report file separator: %w", err)
+	}
+	if _, err := io.WriteString(w, "FILE: "+path+"\n"); err != nil {
+		return fmt.Errorf("error writing report file title: %w", err)
+	}
+	if _, err := io.WriteString(w, "================================================================================\n"); err != nil {
+		return fmt.Errorf("error writing report file separator: %w", err)
+	}
+	return nil
+}
+
+func writeReportFileError(w io.Writer, path string, fileErr error) error {
+	if _, err := io.WriteString(w, "\n[ERROR] analysis failed for: "+path+"\n"); err != nil {
+		return fmt.Errorf("error writing report file failure header: %w", err)
+	}
+	if _, err := io.WriteString(w, fileErr.Error()+"\n\n"); err != nil {
+		return fmt.Errorf("error writing report file failure details: %w", err)
+	}
+	return nil
 }
 
 func analyzeNestedUnits(languageFrontend frontend.Frontend, src string, maxCut int, minCluster int) ([]frontend.UnitAnalysis, error) {
