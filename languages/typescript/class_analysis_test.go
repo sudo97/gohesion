@@ -224,6 +224,22 @@ func TestAnalyzeClassesFromString_MultipleClasses(t *testing.T) {
 	assertMemberDepsByDeclPrefix(t, b.Members, "method beta", "method alpha")
 }
 
+func TestAnalyzeClassesFromString_ExportDefaultAbstractClassIsIncluded(t *testing.T) {
+	src := `export default abstract class C {}`
+
+	classes, err := AnalyzeClassesFromString(src, 2, 2)
+	if err != nil {
+		t.Fatalf("analyze classes failed: %v", err)
+	}
+	if len(classes) != 1 {
+		t.Fatalf("expected 1 class analysis, got %d (%#v)", len(classes), classes)
+	}
+
+	if classes[0].ClassName != "C" {
+		t.Fatalf("expected class name C, got %q", classes[0].ClassName)
+	}
+}
+
 func TestAnalyzeClassesFromReader_NilReaderReturnsError(t *testing.T) {
 	classes, err := AnalyzeClassesFromReader(nil, 2, 2)
 	if err == nil {

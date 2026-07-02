@@ -185,6 +185,21 @@ func TestParseEntriesFromString_ExportedDeclarationsAreIncluded(t *testing.T) {
 	assertDepsByDeclPrefix(t, entries, "const D", "interface I")
 }
 
+func TestParseEntriesFromString_ExportDefaultAbstractClassIsIncluded(t *testing.T) {
+	src := `export default abstract class C {}`
+
+	entries, err := ParseEntries(src)
+	if err != nil {
+		t.Fatalf("parse failed: %v", err)
+	}
+	if len(entries) != 1 {
+		t.Fatalf("expected 1 entry, got %d (%#v)", len(entries), entries)
+	}
+
+	assertHasDeclPrefix(t, entries, "class C")
+	assertDepsByDeclPrefix(t, entries, "class C")
+}
+
 func TestParseEntriesFromString_EnumsAreIncluded(t *testing.T) {
 	src := `
 	export enum Status {

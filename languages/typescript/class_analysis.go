@@ -169,7 +169,7 @@ func (ctx *classAnalysisContext) collectClassFromNode(node *tree_sitter.Node, cl
 		for i := uint(0); i < node.NamedChildCount(); i++ {
 			ctx.collectClassFromNode(node.NamedChild(i), classes)
 		}
-	case "class_declaration":
+	case "class_declaration", "abstract_class_declaration":
 		name := nodeName(node.ChildByFieldName("name"), ctx.code)
 		if name == "" {
 			return

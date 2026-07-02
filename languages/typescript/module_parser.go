@@ -156,7 +156,7 @@ func namedDeclarationPrefix(kind string) (string, bool) {
 		return "enum", true
 	case "function_declaration":
 		return "function", true
-	case "class_declaration":
+	case "class_declaration", "abstract_class_declaration":
 		return "class", true
 	default:
 		return "", false
