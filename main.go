@@ -71,7 +71,10 @@ func (e usageError) Error() string {
 }
 
 func main() {
-	opts := parseCLIOptions()
+	opts, err := parseCLIOptions()
+	if err != nil {
+		handleUsageError(err)
+	}
 
 	result, err := analyzeFile(opts.path, opts.maxCut, opts.minCluster)
 	if err != nil {
@@ -90,7 +93,7 @@ func main() {
 	printAsciiReport(opts.path, result, opts.tableMaxCol)
 }
 
-func parseCLIOptions() cliOptions {
+func parseCLIOptions() (cliOptions, error) {
 	jsonOut := flag.Bool("json", false, "Emit machine-readable JSON")
 	maxCut := flag.Int("max-cut", 2, "Maximum number of edges to cut when searching for seams")
 	minCluster := flag.Int("min-cluster", 3, "Minimum number of entries required on each side of a seam")
@@ -100,7 +103,7 @@ func parseCLIOptions() cliOptions {
 	flag.Parse()
 
 	if err := validateCLI(flag.NArg(), *maxCut, *minCluster); err != nil {
-		handleUsageError(err)
+		return cliOptions{}, err
 	}
 
 	return cliOptions{
@@ -109,7 +112,7 @@ func parseCLIOptions() cliOptions {
 		minCluster:  *minCluster,
 		tableMaxCol: *tableMaxCol,
 		path:        flag.Arg(0),
-	}
+	}, nil
 }
 
 func configureUsage() {
