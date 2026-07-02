@@ -163,7 +163,7 @@ func appendImportDeclarations(node *tree_sitter.Node, cursor *tree_sitter.TreeCu
 
 	appendDefaultImportDeclaration(importClause, cursor, code, decls, nextID)
 	appendNamespaceImportDeclaration(importClause, cursor, code, decls, nextID)
-	appendNamedImportDeclarations(importClause, code, decls, nextID)
+	appendNamedImportDeclarations(importClause, cursor, code, decls, nextID)
 }
 
 func appendDefaultImportDeclaration(importClause *tree_sitter.Node, cursor *tree_sitter.TreeCursor, code []byte, decls *[]declaration, nextID *int) {
@@ -193,27 +193,25 @@ func appendNamespaceImportDeclaration(importClause *tree_sitter.Node, cursor *tr
 	}
 }
 
-func appendNamedImportDeclarations(importClause *tree_sitter.Node, code []byte, decls *[]declaration, nextID *int) {
+func appendNamedImportDeclarations(importClause *tree_sitter.Node, cursor *tree_sitter.TreeCursor, code []byte, decls *[]declaration, nextID *int) {
 	namedImports := childByKindOrField(importClause, "named_imports", "named_imports")
 	if namedImports == nil {
 		return
 	}
 
-	// ILLIA: FIXME
-	for i := uint(0); i < namedImports.NamedChildCount(); i++ {
-		spec := namedImports.NamedChild(i)
-		if spec == nil || spec.Kind() != "import_specifier" {
+	for _, spec := range namedImports.NamedChildren(cursor) {
+		if spec.Kind() != "import_specifier" {
 			continue
 		}
 
 		alias := nodeName(spec.ChildByFieldName("alias"), code)
 		if alias != "" {
-			appendImportDeclarationForName(alias, spec, decls, nextID)
+			appendImportDeclarationForName(alias, &spec, decls, nextID)
 			continue
 		}
 
 		name := nodeName(spec.ChildByFieldName("name"), code)
-		appendImportDeclarationForName(name, spec, decls, nextID)
+		appendImportDeclarationForName(name, &spec, decls, nextID)
 	}
 }
 
