@@ -2,7 +2,6 @@ package main
 
 import (
 	"fmt"
-	"io"
 	"sort"
 	"strings"
 
@@ -18,19 +17,6 @@ type declaration struct {
 	col   int
 	scope *tree_sitter.Node
 	deps  []int
-}
-
-func ParseEntriesFromReader(r io.Reader) ([]Entry, error) {
-	if r == nil {
-		return nil, fmt.Errorf("reader is nil")
-	}
-
-	data, err := io.ReadAll(r)
-	if err != nil {
-		return nil, err
-	}
-
-	return ParseEntriesFromString(string(data))
 }
 
 func ParseEntriesFromString(src string) ([]Entry, error) {

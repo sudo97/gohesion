@@ -308,29 +308,6 @@ func TestParseEntriesFromString_TSXComponentRendersAnother_ComponentCohesion(t *
 	}
 }
 
-func TestParseEntriesFromReader_MatchesStringParser(t *testing.T) {
-	src := `
-	type A = string;
-	const X = 1;
-	const Y = X + 1;
-	function f(a: A): A { return a; }
-	`
-
-	fromString, err := ParseEntriesFromString(src)
-	if err != nil {
-		t.Fatalf("string parse failed: %v", err)
-	}
-
-	fromReader, err := ParseEntriesFromReader(strings.NewReader(src))
-	if err != nil {
-		t.Fatalf("reader parse failed: %v", err)
-	}
-
-	if !reflect.DeepEqual(entryModel(fromString), entryModel(fromReader)) {
-		t.Fatalf("string and reader parsers diverge\nstring: %#v\nreader: %#v", entryModel(fromString), entryModel(fromReader))
-	}
-}
-
 func assertHasDeclPrefix(t *testing.T, entries []Entry, prefix string) {
 	t.Helper()
 	_ = findEntryByDeclPrefix(t, entries, prefix)
