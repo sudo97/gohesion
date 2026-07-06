@@ -1,66 +1,82 @@
 package core
 
-func GroupIslands(entries []Entry) Islands {
-	if len(entries) == 0 {
-		return [][]Entry{}
+type disjointSetUnion struct {
+	parent []int
+	rank   []int
+}
+
+func (g *disjointSetUnion) findRoot(x int) int {
+	if g.parent[x] != x {
+		g.parent[x] = g.findRoot(g.parent[x])
+	}
+	return g.parent[x]
+}
+
+func (g *disjointSetUnion) union(a, b int) {
+	rootA := g.findRoot(a)
+	rootB := g.findRoot(b)
+	if rootA == rootB {
+		return
 	}
 
-	parent := make([]int, len(entries))
-	rank := make([]int, len(entries))
-	for i := range entries {
-		parent[i] = i
+	if g.rank[rootA] < g.rank[rootB] {
+		g.parent[rootA] = rootB
+		return
 	}
 
-	var find func(int) int
-	find = func(x int) int {
-		if parent[x] != x {
-			parent[x] = find(parent[x])
-		}
-		return parent[x]
+	if g.rank[rootA] > g.rank[rootB] {
+		g.parent[rootB] = rootA
+		return
 	}
 
-	union := func(a, b int) {
-		rootA := find(a)
-		rootB := find(b)
-		if rootA == rootB {
-			return
-		}
+	g.parent[rootB] = rootA
+	g.rank[rootA]++
+}
 
-		if rank[rootA] < rank[rootB] {
-			parent[rootA] = rootB
-			return
+func (g *disjointSetUnion) unionDependencies(entryIndex int, depIDs []int, idToIndexes map[int][]int) {
+	for _, depID := range depIDs {
+		depIndexes, ok := idToIndexes[depID]
+		if !ok {
+			continue
 		}
-		if rank[rootA] > rank[rootB] {
-			parent[rootB] = rootA
-			return
+		for _, depIndex := range depIndexes {
+			g.union(entryIndex, depIndex)
 		}
+	}
+}
 
-		parent[rootB] = rootA
-		rank[rootA]++
+func newIslandGrouper(capacity int) *disjointSetUnion {
+	grouper := disjointSetUnion{parent: make([]int, capacity), rank: make([]int, capacity)}
+
+	for i := range capacity {
+		grouper.parent[i] = i
 	}
 
-	idToIndexes := map[int][]int{}
+	return &grouper
+}
+
+func indexEntriesByID(entries []Entry) map[int][]int {
+	idToIndexes := make(map[int][]int, len(entries))
 	for i, e := range entries {
 		idToIndexes[e.Id] = append(idToIndexes[e.Id], i)
 	}
+	return idToIndexes
+}
 
+func (grouper *disjointSetUnion) unionEntryDependencies(entries []Entry, idToIndexes map[int][]int) {
 	for i, e := range entries {
-		for _, depID := range e.Deps {
-			depIndexes, ok := idToIndexes[depID]
-			if !ok {
-				continue
-			}
-			for _, depIndex := range depIndexes {
-				union(i, depIndex)
-			}
-		}
+		grouper.unionDependencies(i, e.Deps, idToIndexes)
 	}
+}
 
-	groups := [][]Entry{}
-	rootToGroup := map[int]int{}
+func (grouper *disjointSetUnion) collectGroups(entries []Entry) Islands {
+	grouper.unionEntryDependencies(entries, indexEntriesByID(entries))
+
+	groups := make([][]Entry, 0)
+	rootToGroup := make(map[int]int, len(entries))
 
 	for i, e := range entries {
-		root := find(i)
+		root := grouper.findRoot(i)
 		groupIndex, ok := rootToGroup[root]
 		if !ok {
 			groupIndex = len(groups)
@@ -71,4 +87,12 @@ func GroupIslands(entries []Entry) Islands {
 	}
 
 	return groups
+}
+
+func GroupIslands(entries []Entry) Islands {
+	if len(entries) == 0 {
+		return Islands{}
+	}
+
+	return newIslandGrouper(len(entries)).collectGroups(entries)
 }
