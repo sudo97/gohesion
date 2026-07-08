@@ -1,6 +1,6 @@
 # go-rough (sounds like "graph")
 
-`go-rough` analyzes TypeScript, Svelte, and PHP source files and builds dependency graphs to surface:
+`go-rough` analyzes TypeScript, Svelte, PHP, and Haskell source files and builds dependency graphs to surface:
 
 - **islands** (connected components of declarations)
 - **cohesion** (how concentrated dependencies are)
@@ -47,10 +47,11 @@ Language frontends currently implemented:
 - `typescript` via tree-sitter TSX grammar
 - `svelte` via tree-sitter-svelte grammar + TypeScript script extraction
 - `php` via tree-sitter-php grammar
+- `haskell` via tree-sitter-haskell grammar
 
 Recognized extensions:
 
-- `.ts`, `.tsx`, `.mts`, `.cts`, `.svelte`, `.php`
+- `.ts`, `.tsx`, `.mts`, `.cts`, `.svelte`, `.php`, `.hs`, `.lhs`
 
 If a file extension has no registered frontend, CLI returns an unsupported file type error and lists available language IDs.
 
@@ -84,6 +85,7 @@ main.go (CLI + output)
   -> languages/typescript/*    (TypeScript parsing + nested class analysis)
   -> languages/svelte/*        (Svelte parsing, script extraction, template-driven links)
   -> languages/php/*           (PHP parsing + class/member analysis)
+  -> languages/haskell/*       (Haskell parsing + module-level analysis)
   -> core/islands.go           (connected components + cohesion)
   -> core/seams.go             (edge-cut seams + articulation points)
 ```
@@ -95,6 +97,7 @@ Key packages:
 - `languages/typescript/`: concrete TypeScript frontend implementation
 - `languages/svelte/`: concrete Svelte frontend implementation
 - `languages/php/`: concrete PHP frontend implementation
+- `languages/haskell/`: concrete Haskell frontend implementation
 
 For a full architecture walkthrough, see [`ONBOARDING.md`](./ONBOARDING.md).
 
@@ -116,7 +119,7 @@ go run . -report-out ./my-report.txt <directory>
 
 Behavior:
 
-1. recursively discovers files by **registered frontend extensions** (currently `.ts`, `.tsx`, `.mts`, `.cts`, `.svelte`, `.php`)
+1. recursively discovers files by **registered frontend extensions** (currently `.ts`, `.tsx`, `.mts`, `.cts`, `.svelte`, `.php`, `.hs`, `.lhs`)
 2. runs analysis for each discovered file
 3. writes per-file JSON sections into one report file
 4. prints processed/failed counts when done

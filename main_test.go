@@ -151,6 +151,17 @@ func TestDefaultFrontendRegistry_RegistersPHP(t *testing.T) {
 	}
 }
 
+func TestDefaultFrontendRegistry_RegistersHaskellAndLiterateHaskell(t *testing.T) {
+	registry := mustNewDefaultFrontendRegistry(t)
+
+	if _, ok := registry.ByPath("Module.hs"); !ok {
+		t.Fatalf("expected .hs to resolve to a frontend")
+	}
+	if _, ok := registry.ByPath("Literate.lhs"); !ok {
+		t.Fatalf("expected .lhs to resolve to a frontend")
+	}
+}
+
 func TestJoinCutEdges_IncludesLineAndCol(t *testing.T) {
 	edges := []outputCutEdge{{
 		FromID:   1,

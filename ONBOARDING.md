@@ -8,7 +8,7 @@ This document describes the **current** codebase layout and architecture of go-r
 
 ## 1) What the project does
 
-go-rough analyzes TypeScript/TSX, Svelte, and PHP source files and produces dependency-graph insights at two levels:
+go-rough analyzes TypeScript/TSX, Svelte, PHP, and Haskell source files and produces dependency-graph insights at two levels:
 
 1. **Module level**
    - declarations/imports become graph nodes (`Entry`)
@@ -51,11 +51,14 @@ Outputs are available as:
 │   │   ├── script_blocks.go
 │   │   ├── module_parser.go
 │   │   └── class_analysis.go
-│   └── php/
+│   ├── php/
+│   │   ├── frontend.go
+│   │   ├── module_parser.go
+│   │   ├── class_analysis.go
+│   │   └── ast_helpers.go
+│   └── haskell/
 │       ├── frontend.go
-│       ├── module_parser.go
-│       ├── class_analysis.go
-│       └── ast_helpers.go
+│       └── module_parser.go
 ├── README.md
 └── ONBOARDING.md
 ```
@@ -99,6 +102,11 @@ Outputs are available as:
   - class-member extraction (`property`, `method`, constructor-promoted properties)
   - class/member dependency resolution (`$this->x`, `self::x`, `static::x`) including Symfony-style attributes
 
+- `languages/haskell/` (concrete Haskell frontend)
+  - tree-sitter-haskell parser integration
+  - module-level declaration/import extraction (`function/value`, `type`, `data`, `newtype`, `class`, `import`)
+  - local-scope-aware dependency resolution for common Haskell constructs (`let`, `where`, lambdas, `case`, `do` binds)
+
 ---
 
 ## 3) End-to-end runtime flow
@@ -111,7 +119,7 @@ Outputs are available as:
    - `-min-cluster`
    - `-table-max-col`
    - `-report-out` (optional; defaults to stdout in directory mode)
-2. Build frontend registry and register TypeScript + Svelte + PHP frontends.
+2. Build frontend registry and register TypeScript + Svelte + PHP + Haskell frontends.
 3. Inspect input path type.
 4. If input is a **file**:
    - resolve frontend by extension (`Registry.ByPath`)
