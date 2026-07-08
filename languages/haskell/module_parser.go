@@ -598,8 +598,8 @@ func (ctx *moduleParseContext) collectLocalBindings(root *tree_sitter.Node) map[
 			ctx.addPatternBindings(locals, n.ChildByFieldName("bind"))
 		case "forall", "forall_required":
 			ctx.addPatternBindings(locals, n.ChildByFieldName("variables"))
-		case "type_param":
-			ctx.addPatternBindings(locals, n)
+		case "type_param", "type_params", "quantified_variables":
+			ctx.addTypeParamBindings(locals, n)
 		}
 	})
 
@@ -640,6 +640,19 @@ func (ctx *moduleParseContext) addPatternBindings(dst map[string]struct{}, patte
 			return
 		}
 		ctx.addBinding(dst, ctx.nodeTerminalName(n))
+	})
+}
+
+func (ctx *moduleParseContext) addTypeParamBindings(dst map[string]struct{}, typeParam *tree_sitter.Node) {
+	if typeParam == nil {
+		return
+	}
+
+	ctx.walkNamedNodes(typeParam, func(n *tree_sitter.Node) {
+		switch n.Kind() {
+		case "variable", "name":
+			ctx.addBinding(dst, ctx.nodeTerminalName(n))
+		}
 	})
 }
 

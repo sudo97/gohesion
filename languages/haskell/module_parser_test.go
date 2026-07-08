@@ -280,6 +280,25 @@ g = something
 	assertDepsByDeclPrefix(t, entries, "function g", "function something")
 }
 
+func TestParseEntriesFromString_TypeParameterIsLocalBinding_NotExternal(t *testing.T) {
+	src := `
+type GraphM a = ExceptT String IO a
+
+runGraph :: GraphM Int -> GraphM Int
+runGraph x = x
+`
+
+	entries, err := ParseEntries(src)
+	if err != nil {
+		t.Fatalf("parse failed: %v", err)
+	}
+
+	assertHasDeclPrefix(t, entries, "type GraphM")
+	assertHasDeclPrefix(t, entries, "function runGraph")
+	assertNoDeclPrefix(t, entries, "external a")
+	assertDepsByDeclPrefix(t, entries, "function runGraph", "type GraphM")
+}
+
 func assertHasDeclPrefix(t *testing.T, entries []core.Entry, prefix string) {
 	t.Helper()
 	_ = findEntryByDeclPrefix(t, entries, prefix)
