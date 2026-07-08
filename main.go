@@ -13,6 +13,7 @@ import (
 
 	"ts-cohesion/core"
 	"ts-cohesion/frontend"
+	"ts-cohesion/languages/php"
 	"ts-cohesion/languages/svelte"
 	"ts-cohesion/languages/typescript"
 )
@@ -251,6 +252,9 @@ func newDefaultFrontendRegistry() (*frontend.Registry, error) {
 		return nil, err
 	}
 	if err := registry.Register(svelte.NewFrontend()); err != nil {
+		return nil, err
+	}
+	if err := registry.Register(php.NewFrontend()); err != nil {
 		return nil, err
 	}
 	return registry, nil

@@ -144,6 +144,13 @@ func TestDefaultFrontendRegistry_RegistersSvelte(t *testing.T) {
 	}
 }
 
+func TestDefaultFrontendRegistry_RegistersPHP(t *testing.T) {
+	registry := mustNewDefaultFrontendRegistry(t)
+	if _, ok := registry.ByPath("Controller.php"); !ok {
+		t.Fatalf("expected .php to resolve to a frontend")
+	}
+}
+
 func TestJoinCutEdges_IncludesLineAndCol(t *testing.T) {
 	edges := []outputCutEdge{{
 		FromID:   1,
