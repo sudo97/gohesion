@@ -1,14 +1,12 @@
-# go-rough Onboarding
+# gohesion Onboarding
 
-This document describes the **current** codebase layout and architecture of go-rough.
-
-> Naming note: product name is **go-rough**. The Go module path is currently `ts-cohesion`, so imports in code still use `ts-cohesion/...`.
+This document describes the **current** codebase layout and architecture of gohesion.
 
 ---
 
 ## 1) What the project does
 
-go-rough analyzes TypeScript/TSX, Svelte, PHP, and Haskell source files and produces dependency-graph insights at two levels:
+gohesion analyzes TypeScript/TSX, Svelte, PHP, and Haskell source files and produces dependency-graph insights at two levels:
 
 1. **Module level**
    - declarations/imports become graph nodes (`Entry`)

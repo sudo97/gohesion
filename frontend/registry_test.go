@@ -5,7 +5,7 @@ import (
 	"strings"
 	"testing"
 
-	"ts-cohesion/core"
+	"gohesion/core"
 )
 
 type fakeFrontend struct {

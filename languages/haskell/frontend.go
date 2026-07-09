@@ -1,8 +1,8 @@
 package haskell
 
 import (
-	"ts-cohesion/core"
-	"ts-cohesion/frontend"
+	"gohesion/core"
+	"gohesion/frontend"
 )
 
 type Frontend struct{}

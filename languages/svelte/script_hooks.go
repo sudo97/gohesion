@@ -4,7 +4,7 @@ import (
 	"fmt"
 	"strings"
 
-	"ts-cohesion/core"
+	"gohesion/core"
 
 	tree_sitter "github.com/tree-sitter/go-tree-sitter"
 	tree_sitter_typescript "github.com/tree-sitter/tree-sitter-typescript/bindings/go"

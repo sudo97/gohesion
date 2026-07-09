@@ -4,7 +4,7 @@ import (
 	"fmt"
 	"strings"
 
-	"ts-cohesion/core"
+	"gohesion/core"
 )
 
 type entryBuildResult struct {

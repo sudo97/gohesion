@@ -4,7 +4,7 @@ import (
 	"reflect"
 	"testing"
 
-	"ts-cohesion/frontend"
+	"gohesion/frontend"
 )
 
 func TestNewFrontend_Metadata(t *testing.T) {

@@ -1,13 +1,11 @@
-# go-rough (sounds like "graph")
+# gohesion
 
-`go-rough` analyzes TypeScript, Svelte, PHP, and Haskell source files and builds dependency graphs to surface:
+`gohesion` analyzes TypeScript, Svelte, PHP, and Haskell source files and builds dependency graphs to surface:
 
 - **islands** (connected components of declarations)
 - **cohesion** (how concentrated dependencies are)
 - **seams** (small edge cuts that split a component into two meaningful parts)
 - **class-level structure** (same analysis inside each class)
-
-> Note: the project name is **go-rough**, while the current Go module path in code is still `ts-cohesion`.
 
 ---
 

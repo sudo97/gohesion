@@ -5,7 +5,7 @@ import (
 	"sort"
 	"strings"
 
-	"ts-cohesion/core"
+	"gohesion/core"
 
 	tree_sitter "github.com/tree-sitter/go-tree-sitter"
 )

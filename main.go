@@ -11,12 +11,12 @@ import (
 	"strings"
 	"time"
 
-	"ts-cohesion/core"
-	"ts-cohesion/frontend"
-	"ts-cohesion/languages/haskell"
-	"ts-cohesion/languages/php"
-	"ts-cohesion/languages/svelte"
-	"ts-cohesion/languages/typescript"
+	"gohesion/core"
+	"gohesion/frontend"
+	"gohesion/languages/haskell"
+	"gohesion/languages/php"
+	"gohesion/languages/svelte"
+	"gohesion/languages/typescript"
 )
 
 type outputMember struct {
@@ -422,7 +422,7 @@ func supportedExtensions(registry *frontend.Registry) map[string]struct{} {
 }
 
 func writeReportHeader(w io.Writer, targetDir string) error {
-	if _, err := io.WriteString(w, "go-rough report\n"); err != nil {
+	if _, err := io.WriteString(w, "gohesion report\n"); err != nil {
 		return fmt.Errorf("error writing report header: %w", err)
 	}
 	if _, err := io.WriteString(w, "generated_at: "+time.Now().UTC().Format(time.RFC3339)+"\n"); err != nil {

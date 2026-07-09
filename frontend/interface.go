@@ -1,6 +1,6 @@
 package frontend
 
-import "ts-cohesion/core"
+import "gohesion/core"
 
 type UnitKind string
 

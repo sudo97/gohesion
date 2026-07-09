@@ -6,7 +6,7 @@ import (
 	"strings"
 	"testing"
 
-	"ts-cohesion/core"
+	"gohesion/core"
 )
 
 func TestParseEntriesFromString_TypeDefinitions(t *testing.T) {

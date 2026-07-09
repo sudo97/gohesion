@@ -6,8 +6,8 @@ import (
 	"strings"
 	"testing"
 
-	"ts-cohesion/core"
-	"ts-cohesion/frontend"
+	"gohesion/core"
+	"gohesion/frontend"
 )
 
 func TestGenerateDirectoryReport_WritesCombinedReportForSupportedFiles(t *testing.T) {
@@ -58,7 +58,7 @@ func TestGenerateDirectoryReport_WritesCombinedReportForSupportedFiles(t *testin
 	absFirst, _ := filepath.Abs(firstFile)
 	absSecond, _ := filepath.Abs(secondFile)
 
-	assertContains(t, report, "go-rough report")
+	assertContains(t, report, "gohesion report")
 	assertContains(t, report, "target_dir: "+absRoot)
 	assertContains(t, report, "FILE: "+absFirst)
 	assertContains(t, report, "FILE: "+absSecond)

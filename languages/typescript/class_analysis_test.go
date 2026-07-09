@@ -8,7 +8,7 @@ import (
 	"strings"
 	"testing"
 
-	"ts-cohesion/core"
+	"gohesion/core"
 )
 
 func TestAnalyzeClassesFromString_BasicMemberGraph(t *testing.T) {

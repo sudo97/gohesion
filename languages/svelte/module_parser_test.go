@@ -3,7 +3,7 @@ package svelte
 import (
 	"testing"
 
-	"ts-cohesion/core"
+	"gohesion/core"
 )
 
 func TestParseEntries_IncludesBothInstanceAndModuleScriptDeclarations(t *testing.T) {

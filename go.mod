@@ -1,4 +1,4 @@
-module ts-cohesion
+module gohesion
 
 go 1.26.3
 

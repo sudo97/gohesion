@@ -4,7 +4,7 @@ import (
 	"strings"
 	"testing"
 
-	"ts-cohesion/core"
+	"gohesion/core"
 )
 
 func assertHasDeclPrefix(t *testing.T, entries []core.Entry, prefix string) {

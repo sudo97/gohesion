@@ -4,9 +4,9 @@ import (
 	"fmt"
 	"sort"
 
-	"ts-cohesion/core"
-	"ts-cohesion/frontend"
-	"ts-cohesion/languages/typescript"
+	"gohesion/core"
+	"gohesion/frontend"
+	"gohesion/languages/typescript"
 )
 
 func AnalyzeUnitsFromString(src string, opts frontend.AnalysisOptions) ([]frontend.UnitAnalysis, error) {

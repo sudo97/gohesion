@@ -5,8 +5,8 @@ import (
 	"sort"
 	"strings"
 
-	"ts-cohesion/core"
-	"ts-cohesion/languages/typescript"
+	"gohesion/core"
+	"gohesion/languages/typescript"
 )
 
 type scriptEntryBuilder struct {
