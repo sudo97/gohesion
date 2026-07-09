@@ -31,22 +31,24 @@ type declaration struct {
 }
 
 type moduleParseContext struct {
-	code            []byte
-	cursor          *tree_sitter.TreeCursor
-	decls           []declaration
-	nextID          int
-	declIndexByDecl map[string]int
-	signatureScopes map[string][]*tree_sitter.Node
+	code                     []byte
+	cursor                   *tree_sitter.TreeCursor
+	decls                    []declaration
+	nextID                   int
+	declIndexByDecl          map[string]int
+	signatureScopes          map[string][]*tree_sitter.Node
+	explicitChildImportNames map[string]map[string]struct{}
 }
 
 func newModuleParseContext(root *tree_sitter.Node, code []byte) *moduleParseContext {
 	return &moduleParseContext{
-		code:            code,
-		cursor:          root.Walk(),
-		decls:           make([]declaration, 0),
-		nextID:          1,
-		declIndexByDecl: map[string]int{},
-		signatureScopes: map[string][]*tree_sitter.Node{},
+		code:                     code,
+		cursor:                   root.Walk(),
+		decls:                    make([]declaration, 0),
+		nextID:                   1,
+		declIndexByDecl:          map[string]int{},
+		signatureScopes:          map[string][]*tree_sitter.Node{},
+		explicitChildImportNames: map[string]map[string]struct{}{},
 	}
 }
 
@@ -141,6 +143,9 @@ func (ctx *moduleParseContext) extractTopLevelDeclaration(node *tree_sitter.Node
 	case "class":
 		ctx.appendNamedDeclaration(node, "class")
 		return
+	case "instance":
+		ctx.appendInstanceDeclaration(node)
+		return
 	}
 }
 
@@ -149,16 +154,22 @@ func (ctx *moduleParseContext) appendImportDeclarations(importNode *tree_sitter.
 		return
 	}
 
+	qualified := isQualifiedImport(importNode, ctx.code)
 	appended := 0
-	if names := importNode.ChildByFieldName("names"); names != nil {
-		for i := uint(0); i < names.NamedChildCount(); i++ {
-			importName := names.NamedChild(i)
-			if importName == nil || importName.Kind() != "import_name" {
-				continue
-			}
-			if name := ctx.importName(importName); name != "" {
-				ctx.appendDeclaration(name, "import "+name, importName)
-				appended++
+	if !qualified {
+		if names := importNode.ChildByFieldName("names"); names != nil {
+			for i := uint(0); i < names.NamedChildCount(); i++ {
+				importName := names.NamedChild(i)
+				if importName == nil || importName.Kind() != "import_name" {
+					continue
+				}
+				if name := ctx.importName(importName); name != "" {
+					ctx.appendDeclaration(name, "import "+name, importName)
+					for _, childName := range explicitImportChildren(importName, ctx.code) {
+						ctx.addExplicitImportChildMapping(childName, name)
+					}
+					appended++
+				}
 			}
 		}
 	}
@@ -173,7 +184,7 @@ func (ctx *moduleParseContext) appendImportDeclarations(importNode *tree_sitter.
 		}
 	}
 
-	if !isQualifiedImport(importNode, ctx.code) {
+	if !qualified {
 		return
 	}
 
@@ -189,6 +200,62 @@ func isQualifiedImport(importNode *tree_sitter.Node, code []byte) bool {
 		return false
 	}
 	return strings.Contains(nodeText(importNode, code), "qualified")
+}
+
+func explicitImportChildren(importNameNode *tree_sitter.Node, code []byte) []string {
+	if importNameNode == nil || importNameNode.Kind() != "import_name" {
+		return nil
+	}
+
+	var childrenNode *tree_sitter.Node
+	for i := uint(0); i < importNameNode.NamedChildCount(); i++ {
+		child := importNameNode.NamedChild(i)
+		if child != nil && child.Kind() == "children" {
+			childrenNode = child
+			break
+		}
+	}
+	if childrenNode == nil {
+		return nil
+	}
+
+	childrenText := strings.TrimSpace(nodeText(childrenNode, code))
+	if childrenText == "" {
+		return nil
+	}
+	if !strings.HasPrefix(childrenText, "(") || !strings.HasSuffix(childrenText, ")") {
+		return nil
+	}
+
+	inner := strings.TrimSpace(strings.TrimSuffix(strings.TrimPrefix(childrenText, "("), ")"))
+	if inner == "" || inner == ".." {
+		return nil
+	}
+
+	seen := map[string]struct{}{}
+	out := make([]string, 0)
+	for _, part := range strings.Split(inner, ",") {
+		name := normalizeName(part)
+		if name == "" || name == ".." {
+			continue
+		}
+		if _, exists := seen[name]; exists {
+			continue
+		}
+		seen[name] = struct{}{}
+		out = append(out, name)
+	}
+	return out
+}
+
+func (ctx *moduleParseContext) addExplicitImportChildMapping(childName string, importName string) {
+	if childName == "" || importName == "" {
+		return
+	}
+	if _, exists := ctx.explicitChildImportNames[childName]; !exists {
+		ctx.explicitChildImportNames[childName] = map[string]struct{}{}
+	}
+	ctx.explicitChildImportNames[childName][importName] = struct{}{}
 }
 
 func (ctx *moduleParseContext) importName(node *tree_sitter.Node) string {
@@ -237,6 +304,40 @@ func (ctx *moduleParseContext) appendNamedDeclaration(node *tree_sitter.Node, pr
 	}
 
 	ctx.appendDeclaration(name, prefix+" "+name, node)
+}
+
+func (ctx *moduleParseContext) appendInstanceDeclaration(node *tree_sitter.Node) {
+	if node == nil || node.Kind() != "instance" {
+		return
+	}
+
+	line := int(node.StartPosition().Row) + 1
+	col := int(node.StartPosition().Column) + 1
+	instanceName := fmt.Sprintf("__instance_%d_%d", line, col)
+	instanceDecl := ctx.instanceDeclLabel(node)
+	ctx.appendSyntheticDeclaration(instanceName, instanceDecl, line, col, node)
+}
+
+func (ctx *moduleParseContext) instanceDeclLabel(node *tree_sitter.Node) string {
+	if node == nil {
+		return "instance"
+	}
+
+	raw := strings.TrimSpace(nodeText(node, ctx.code))
+	if raw == "" {
+		return "instance"
+	}
+
+	firstLine := strings.Split(raw, "\n")[0]
+	firstLine = strings.Join(strings.Fields(firstLine), " ")
+	firstLine = strings.TrimSpace(strings.TrimSuffix(firstLine, " where"))
+	if firstLine == "" {
+		return "instance"
+	}
+	if strings.HasPrefix(firstLine, "instance") {
+		return firstLine
+	}
+	return "instance " + firstLine
 }
 
 func (ctx *moduleParseContext) registerSignature(node *tree_sitter.Node) {
@@ -350,6 +451,8 @@ func (ctx *moduleParseContext) appendSyntheticDeclaration(name string, declLabel
 
 func (ctx *moduleParseContext) resolveDeclarationDeps() {
 	nameToID := ctx.declarationNameIndex()
+	explicitChildImportIDs := ctx.explicitChildImportIDIndex()
+
 	pendingExternalByDecl := map[int]map[string]struct{}{}
 	externalFirstPos := map[string]struct {
 		line int
@@ -391,6 +494,12 @@ func (ctx *moduleParseContext) resolveDeclarationDeps() {
 				}
 				continue
 			}
+
+			if importIDs := explicitChildImportIDs[refName]; len(importIDs) == 1 {
+				deps[importIDs[0]] = struct{}{}
+				continue
+			}
+
 			if !shouldCreateExternalDependency(refName) {
 				continue
 			}
@@ -459,21 +568,29 @@ func shouldCreateExternalDependency(name string) bool {
 	if isKnownBuiltinName(name) {
 		return false
 	}
-	return isLikelyValueIdentifier(name)
+	return isLikelyReferenceIdentifier(name)
 }
 
-func isLikelyValueIdentifier(name string) bool {
+func isLikelyReferenceIdentifier(name string) bool {
 	runes := []rune(strings.TrimSpace(name))
 	if len(runes) == 0 {
 		return false
 	}
 	first := runes[0]
-	return first >= 'a' && first <= 'z'
+	isLower := first >= 'a' && first <= 'z'
+	isUpper := first >= 'A' && first <= 'Z'
+	return isLower || isUpper
 }
 
 func isKnownBuiltinName(name string) bool {
 	switch strings.TrimSpace(name) {
-	case "pure", "return", "fmap", "id", "const", "fst", "snd", "map", "filter", "foldl", "foldr", "null", "elem", "length", "show", "read", "print", "putStr", "putStrLn", "getLine", "error", "undefined", "otherwise", "max", "min", "succ", "pred", "even", "odd", "compare", "fromIntegral", "mod", "div":
+	case
+		// Common Prelude functions/operators
+		"pure", "return", "fmap", "id", "const", "fst", "snd", "map", "filter", "foldl", "foldr", "null", "elem", "length", "show", "read", "print", "putStr", "putStrLn", "getLine", "error", "undefined", "otherwise", "max", "min", "succ", "pred", "even", "odd", "compare", "fromIntegral", "mod", "div",
+		// Common Prelude/base types and classes
+		"Int", "Integer", "Float", "Double", "Char", "String", "Bool", "Maybe", "Either", "Ordering", "IO",
+		// Common Prelude/base constructors
+		"True", "False", "Just", "Nothing", "Left", "Right", "LT", "EQ", "GT":
 		return true
 	default:
 		return false
@@ -495,6 +612,48 @@ func (ctx *moduleParseContext) declarationNameIndex() map[string]int {
 		nameToID[d.name] = d.id
 	}
 	return nameToID
+}
+
+func (ctx *moduleParseContext) importNameIDIndex() map[string][]int {
+	index := map[string][]int{}
+	for _, d := range ctx.decls {
+		if !strings.HasPrefix(d.decl, "import ") {
+			continue
+		}
+		if d.name == "" {
+			continue
+		}
+		index[d.name] = append(index[d.name], d.id)
+	}
+	for name := range index {
+		sort.Ints(index[name])
+	}
+	return index
+}
+
+func (ctx *moduleParseContext) explicitChildImportIDIndex() map[string][]int {
+	importNameIDs := ctx.importNameIDIndex()
+	childToIDs := map[string][]int{}
+
+	for childName, importNames := range ctx.explicitChildImportNames {
+		idSet := map[int]struct{}{}
+		for importName := range importNames {
+			for _, id := range importNameIDs[importName] {
+				idSet[id] = struct{}{}
+			}
+		}
+		if len(idSet) == 0 {
+			continue
+		}
+		ids := make([]int, 0, len(idSet))
+		for id := range idSet {
+			ids = append(ids, id)
+		}
+		sort.Ints(ids)
+		childToIDs[childName] = ids
+	}
+
+	return childToIDs
 }
 
 func (ctx *moduleParseContext) collectReferenceNames(root *tree_sitter.Node) []string {
