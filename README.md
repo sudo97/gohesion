@@ -11,20 +11,24 @@
 
 ## Quick start
 
+The language is selected explicitly with `-language` (required); the file extension is **not** auto-detected.
+
 Analyze one file (ASCII report):
 
 ```sh
-go run . <path-to-file.ts>
+go run . -language typescript <path-to-file.ts>
 ```
 
 JSON output:
 
 ```sh
-go run . --json <path-to-file.ts>
+go run . -language typescript --json <path-to-file.ts>
 ```
 
 Useful flags:
 
+- `-language` (**required**): source language to analyze — one of `typescript`, `svelte`, `php`, `haskell`
+- `-mode` (default: the language's default mode): how the input path is resolved into modules; currently every language supports only `file` (one module per source file)
 - `-max-cut` (default `2`): max number of edges removed when searching seams
 - `-min-cluster` (default `3`): minimum size required on both seam sides
 - `-table-max-col` (default `60`): max ASCII table column width (`0` disables wrapping)
@@ -33,7 +37,7 @@ Useful flags:
 Example:
 
 ```sh
-go run . -max-cut 2 -min-cluster 3 -table-max-col 80 <path-to-file.ts>
+go run . -language typescript -max-cut 2 -min-cluster 3 -table-max-col 80 <path-to-file.ts>
 ```
 
 ---
@@ -47,11 +51,14 @@ Language frontends currently implemented:
 - `php` via tree-sitter-php grammar
 - `haskell` via tree-sitter-haskell grammar
 
-Recognized extensions:
+Recognized extensions (per language, used by that language to select its own files):
 
-- `.ts`, `.tsx`, `.mts`, `.cts`, `.svelte`, `.php`, `.hs`, `.lhs`
+- typescript: `.ts`, `.tsx`, `.mts`, `.cts`
+- svelte: `.svelte`
+- php: `.php`
+- haskell: `.hs`, `.lhs`
 
-If a file extension has no registered frontend, CLI returns an unsupported file type error and lists available language IDs.
+The language is chosen with `-language`, not by extension. If `-language` is missing the CLI errors out; an unknown value lists the available language IDs; and if the chosen language doesn't own the input file, the CLI reports that there is no analyzable module for that path.
 
 ---
 
@@ -79,7 +86,8 @@ Each `groups[]` item:
 
 ```text
 main.go (CLI + output)
-  -> frontend/registry.go      (frontend selection by extension)
+  -> frontend/registry.go      (frontend lookup by -language id)
+  -> languages/<lang>.Resolve  (language turns the input path into modules)
   -> languages/typescript/*    (TypeScript parsing + nested class analysis)
   -> languages/svelte/*        (Svelte parsing, script extraction, template-driven links)
   -> languages/php/*           (PHP parsing + class/member analysis)
@@ -103,23 +111,23 @@ For a full architecture walkthrough, see [`ONBOARDING.md`](./ONBOARDING.md).
 
 ## Directory report mode
 
-Analyze all supported source files under a directory and write a combined report to **stdout**:
+Analyze every module of the selected language under a directory and write a combined report to **stdout**:
 
 ```sh
-go run . <directory>
+go run . -language typescript <directory>
 ```
 
 Choose a custom report file path instead:
 
 ```sh
-go run . -report-out ./my-report.txt <directory>
+go run . -language typescript -report-out ./my-report.txt <directory>
 ```
 
 Behavior:
 
-1. recursively discovers files by **registered frontend extensions** (currently `.ts`, `.tsx`, `.mts`, `.cts`, `.svelte`, `.php`, `.hs`, `.lhs`)
-2. runs analysis for each discovered file
-3. writes per-file JSON sections into one report file
+1. the selected language resolves the directory into its modules (for the current file-per-module languages, one module per matching source file)
+2. runs analysis for each module
+3. writes per-module JSON sections into one report file
 4. prints processed/failed counts when done
 
 ---

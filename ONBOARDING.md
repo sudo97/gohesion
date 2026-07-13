@@ -112,22 +112,25 @@ Outputs are available as:
 `main.go` drives this pipeline:
 
 1. Parse CLI flags:
+   - `-language` (**required**; the language is chosen explicitly, not by extension)
+   - `-mode` (optional; defaults to the language's default mode)
    - `--json`
    - `-max-cut`
    - `-min-cluster`
    - `-table-max-col`
    - `-report-out` (optional; defaults to stdout in directory mode)
 2. Build frontend registry and register TypeScript + Svelte + PHP + Haskell frontends.
-3. Inspect input path type.
-4. If input is a **file**:
-   - resolve frontend by extension (`Registry.ByPath`)
-   - parse entries via `Frontend.ParseEntries`
+3. Select the frontend for `-language` (`selectFrontend` -> `Registry.ByLanguage`) and resolve the requested mode against the language's `Modes()` (`resolveMode`, which rejects unknown modes).
+4. Inspect input path type.
+5. If input is a **file**:
+   - resolve the path into modules via `Frontend.Resolve(fs, path, mode)`
+   - analyze the resolved module via `Frontend.Analyze`
    - optionally run nested-unit analysis (`NestedUnitAnalyzer`)
    - compute islands/cohesion and seam details
    - emit JSON (`--json`) or ASCII
-5. If input is a **directory**:
-   - collect files recursively by all registered frontend extensions
-   - analyze each file
+6. If input is a **directory**:
+   - the selected language resolves the directory into its modules via `Frontend.Resolve`
+   - analyze each module
    - append each result as JSON into one combined report destination (`stdout` by default or file via `-report-out`)
 
 ---
@@ -261,15 +264,43 @@ Implements DFS low-link articulation detection (Tarjan style) over the undirecte
 type Frontend interface {
     LanguageID() string
     Extensions() []string
-    ParseEntries(src string) ([]core.Entry, error)
+    Modes() []string                                       // supported modes; Modes()[0] is the default
+    Resolve(fsys FS, path string, mode string) ([]Module, error)
+    Analyze(m Module) ([]core.Entry, error)
 }
 ```
+
+Each language **owns resolution end to end**: given an input path (file or directory) and a mode, `Resolve` selects the files that belong to it and groups them into modules according to its own module model. `Analyze` then parses one resolved module into its declaration-dependency graph.
+
+### Resolution model (`Module`, `SourceFile`, `FS`)
+
+```go
+type SourceFile struct {
+    Path string
+    Src  string
+}
+
+type Module struct {
+    Name  string        // display label: a file path, or a package/directory name
+    Mode  string        // the resolution mode that produced this module
+    Files []SourceFile
+}
+
+// Filesystem seam used by Resolve; OSFileSystem() in production, in-memory in tests.
+type FS interface {
+    ReadFile(name string) ([]byte, error)
+    Stat(name string) (fs.FileInfo, error)
+    WalkFiles(root string, fn func(path string) error) error
+}
+```
+
+A `Module` is the unit of analysis. The four current languages are **one file per module** (their `Resolve` walks the path, filters by their own extensions, and emits one single-file `Module` each, with `Modes()` = `["file"]`). The interface deliberately allows a module to hold many files so a future language whose module spans several files (e.g. a Go package or a TS barrel) can group them without any change to `core/` or the CLI.
 
 ### Optional nested analysis
 
 ```go
 type NestedUnitAnalyzer interface {
-    AnalyzeUnitsFromString(src string, opts AnalysisOptions) ([]UnitAnalysis, error)
+    AnalyzeUnits(m Module, opts AnalysisOptions) ([]UnitAnalysis, error)
 }
 ```
 
@@ -280,7 +311,8 @@ type NestedUnitAnalyzer interface {
 - registers frontends by normalized language id
 - indexes extension ownership (`.ts`, `.tsx`, etc.)
 - prevents duplicate language IDs and duplicate extension owners
-- resolves frontend by file extension from path
+- `ByLanguage` resolves a frontend by language id — the path the CLI uses for the `-language` flag
+- `ByPath` (extension → frontend) still exists but is no longer used for CLI dispatch
 - reports `SupportedLanguages()` for user-facing errors
 
 ---
@@ -291,13 +323,16 @@ type NestedUnitAnalyzer interface {
 
 `TSXFrontend` implements both:
 
-- `frontend.Frontend` (module parsing)
+- `frontend.Frontend` (resolution + module parsing)
 - `frontend.NestedUnitAnalyzer` (class analysis)
 
-Language metadata:
+Language metadata and resolution:
 
 - `LanguageID() => "typescript"`
 - extensions: `.ts`, `.tsx`, `.mts`, `.cts`
+- `Modes() => ["file"]`
+- `Resolve` walks the input path and emits one single-file `Module` per matching source file
+- `Analyze` parses that module's source via the package-level `ParseEntries`
 
 ---
 
@@ -378,16 +413,17 @@ Per class, analyzer computes:
 
 CLI requires exactly one positional path argument.
 
+- `-language` is required (missing => usage error)
 - `-max-cut` must be `> 0`
 - `-min-cluster` must be `> 0`
 
-Invalid usage exits with status `2`.
+Invalid usage exits with status `2`. An unknown `-language` value or an unsupported `-mode` for the chosen language is a runtime error (exit `1`).
 
 ---
 
 ## 8.2 Group/seam output construction
 
-`buildOutputGroups(entries, islands, maxCut, minCluster)`:
+`buildOutputGroups(entries, islands, seam)` (where `seam` bundles `maxCut`/`minCluster` as a `seamOptions`):
 
 1. create one `outputGroup` per island with sorted members
 2. recompute seams per island via `core.FindEdgeSeams`
@@ -417,17 +453,17 @@ Table engine supports:
 
 When CLI input path is a directory, `main.go` switches to report mode:
 
-- recursively scans files by currently registered frontend extensions
-- analyzes each discovered file with the same analysis pipeline
+- the selected language resolves the directory into its modules (`Frontend.Resolve`), sorted by module name for stable output
+- analyzes each module with the same analysis pipeline
 - writes a combined report to `stdout` by default (or to file if `-report-out` is set)
 
 Report format:
 
 - header with report name, generation timestamp, and target directory
-- repeated per-file sections:
-  - separator + `FILE: <absolute path>`
+- repeated per-module sections:
+  - separator + `FILE: <module name>` (the file path for file-per-module languages)
   - pretty JSON analysis result
-  - or explicit error block if a file fails to analyze
+  - or explicit error block if a module fails to analyze
 
 The CLI prints a final summary with processed and failed counts.
 
@@ -439,14 +475,16 @@ Minimal steps:
 
 1. Add package under `languages/<lang>/`.
 2. Implement `frontend.Frontend`:
-   - language ID
-   - extension list
-   - `ParseEntries`
-3. Optionally implement `frontend.NestedUnitAnalyzer`.
+   - `LanguageID()`
+   - `Extensions()`
+   - `Modes()` (declare the supported modes; the first is the default)
+   - `Resolve(fsys, path, mode)` — own the grouping of files into `Module`s (file-per-module, package, barrel, …)
+   - `Analyze(m Module)` — parse one module into `[]core.Entry`
+3. Optionally implement `frontend.NestedUnitAnalyzer` (`AnalyzeUnits(m Module, opts)`).
 4. Register it in `newDefaultFrontendRegistry()` in `main.go`.
 5. Add unit tests for parser + registry behavior.
 
-Because `core` is language-agnostic, no changes to islands/seams/cohesion are required.
+Because `core` is language-agnostic and the CLI already handles multi-file modules, no changes to islands/seams/cohesion or the report loop are required.
 
 ---
 
@@ -476,7 +514,7 @@ Mutation testing:
 
 ## 11) Current limitations / behavior notes
 
-- Single-file analysis (no multi-file project graph).
+- The four current languages are file-per-module, so analysis is effectively single-file today. The resolution layer (`Module` holding many `SourceFile`s) supports multi-file modules, but no current language builds a cross-module/project-wide symbol graph.
 - Dependency resolution is AST/name-based, not type-checker-backed.
 - Articulation points exist in core API but are not printed by CLI.
 - `frontend.UnitAnalysis.Seams` is produced by TS frontend, while CLI currently recomputes seams from `Entries + Islands` for output.
@@ -517,8 +555,10 @@ For a new language `<lang>`:
 2. implement `frontend.Frontend`:
    - `LanguageID()`
    - `Extensions()`
-   - `ParseEntries(src string)`
-3. optionally implement `frontend.NestedUnitAnalyzer` for class-like nested analysis
+   - `Modes()`
+   - `Resolve(fsys, path, mode)` (the language owns how paths become modules)
+   - `Analyze(m Module)`
+3. optionally implement `frontend.NestedUnitAnalyzer` (`AnalyzeUnits`) for class-like nested analysis
 4. register the frontend in `newDefaultFrontendRegistry()` (`main.go`)
 5. add tests (`languages/<lang>/*_test.go`, and integration coverage where useful)
 6. update `README.md` / `ONBOARDING.md` supported-language docs
