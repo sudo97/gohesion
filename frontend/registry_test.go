@@ -21,7 +21,15 @@ func (f fakeFrontend) Extensions() []string {
 	return f.extensions
 }
 
-func (f fakeFrontend) ParseEntries(src string) ([]core.Entry, error) {
+func (f fakeFrontend) Modes() []string {
+	return []string{"file"}
+}
+
+func (f fakeFrontend) Resolve(_ FS, _ string, _ string) ([]Module, error) {
+	return nil, nil
+}
+
+func (f fakeFrontend) Analyze(_ Module) ([]core.Entry, error) {
 	return nil, nil
 }
 

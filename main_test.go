@@ -22,12 +22,10 @@ func TestGenerateDirectoryReport_WritesCombinedReportForSupportedFiles(t *testin
 	mustWriteFile(t, ignoredFile, "ignored")
 
 	reportPath := filepath.Join(root, "combined-report.txt")
-	registry := mustNewDefaultFrontendRegistry(t)
 
 	summary, err := generateDirectoryReport(root, reportPath, reportOptions{
-		maxCut:     2,
-		minCluster: 1,
-		registry:   registry,
+		seam:     seamOptions{maxCut: 2, minCluster: 1},
+		frontend: mustFrontend(t, "typescript"),
 	})
 	if err != nil {
 		t.Fatalf("generateDirectoryReport failed: %v", err)
@@ -71,12 +69,10 @@ func TestGenerateDirectoryReport_NoSupportedFiles_WritesEmptyMessage(t *testing.
 	mustWriteFile(t, filepath.Join(root, "notes.md"), "no ts files")
 
 	reportPath := filepath.Join(root, "report.txt")
-	registry := mustNewDefaultFrontendRegistry(t)
 
 	summary, err := generateDirectoryReport(root, reportPath, reportOptions{
-		maxCut:     2,
-		minCluster: 1,
-		registry:   registry,
+		seam:     seamOptions{maxCut: 2, minCluster: 1},
+		frontend: mustFrontend(t, "typescript"),
 	})
 	if err != nil {
 		t.Fatalf("generateDirectoryReport failed: %v", err)
@@ -123,10 +119,18 @@ func TestAnalyzeFile_SingleFileStillWorks(t *testing.T) {
 	filePath := filepath.Join(root, "single.ts")
 	mustWriteFile(t, filePath, "const one = 1\nconst two = one\n")
 
-	registry := mustNewDefaultFrontendRegistry(t)
-	result, err := analyzeFile(filePath, 2, 1, registry)
+	languageFrontend := mustFrontend(t, "typescript")
+	modules, err := resolveModules(frontend.OSFileSystem(), languageFrontend, filePath, "file")
 	if err != nil {
-		t.Fatalf("analyzeFile failed: %v", err)
+		t.Fatalf("resolveModules failed: %v", err)
+	}
+	if len(modules) != 1 {
+		t.Fatalf("expected 1 resolved module, got %d", len(modules))
+	}
+
+	result, err := analyzeModule(languageFrontend, modules[0], seamOptions{maxCut: 2, minCluster: 1})
+	if err != nil {
+		t.Fatalf("analyzeModule failed: %v", err)
 	}
 
 	if result.NumGroups != 1 {
@@ -217,6 +221,15 @@ func mustNewDefaultFrontendRegistry(t *testing.T) *frontend.Registry {
 		t.Fatalf("failed to initialize frontend registry: %v", err)
 	}
 	return registry
+}
+
+func mustFrontend(t *testing.T, language string) frontend.Frontend {
+	t.Helper()
+	languageFrontend, ok := mustNewDefaultFrontendRegistry(t).ByLanguage(language)
+	if !ok {
+		t.Fatalf("expected %q frontend to be registered", language)
+	}
+	return languageFrontend
 }
 
 func assertContains(t *testing.T, body string, expected string) {

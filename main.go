@@ -67,19 +67,34 @@ type analysisOutput struct {
 	Classes   []outputClass `json:"classes"`
 }
 
+// seamOptions bundles the graph-cut parameters that control seam detection so
+// they travel together through the analysis pipeline instead of as a loose
+// pair of integers.
+type seamOptions struct {
+	maxCut     int
+	minCluster int
+}
+
 type cliOptions struct {
 	jsonOut     bool
 	maxCut      int
 	minCluster  int
 	tableMaxCol int
 	reportOut   string
+	language    string
+	mode        string
 	path        string
 }
 
+func (o cliOptions) seam() seamOptions {
+	return seamOptions{maxCut: o.maxCut, minCluster: o.minCluster}
+}
+
 type reportOptions struct {
-	maxCut     int
-	minCluster int
-	registry   *frontend.Registry
+	seam     seamOptions
+	mode     string
+	fsys     frontend.FS
+	frontend frontend.Frontend
 }
 
 type usageError struct {
@@ -109,33 +124,54 @@ func runWithOptions(opts cliOptions) error {
 		return fmt.Errorf("error initializing language frontends: %w", err)
 	}
 
-	inputInfo, err := os.Stat(opts.path)
+	languageFrontend, err := selectFrontend(opts.language, registry)
+	if err != nil {
+		return err
+	}
+
+	mode, err := resolveMode(languageFrontend, opts.mode)
+	if err != nil {
+		return err
+	}
+
+	fsys := frontend.OSFileSystem()
+
+	inputInfo, err := fsys.Stat(opts.path)
 	if err != nil {
 		return fmt.Errorf("error reading input path: %w", err)
 	}
 
 	if inputInfo.IsDir() {
-		return runDirectoryMode(opts, registry)
+		return runDirectoryMode(opts, fsys, languageFrontend, mode)
 	}
-	return runSingleFileMode(opts, registry)
+	return runSingleFileMode(opts, fsys, languageFrontend, mode)
 }
 
-func runDirectoryMode(opts cliOptions, registry *frontend.Registry) error {
+func runDirectoryMode(opts cliOptions, fsys frontend.FS, languageFrontend frontend.Frontend, mode string) error {
 	summary, err := generateDirectoryReport(opts.path, opts.reportOut, reportOptions{
-		maxCut:     opts.maxCut,
-		minCluster: opts.minCluster,
-		registry:   registry,
+		seam:     opts.seam(),
+		mode:     mode,
+		fsys:     fsys,
+		frontend: languageFrontend,
 	})
 	if err != nil {
 		return err
 	}
 
-	fmt.Fprintf(os.Stderr, "Done. Processed %d supported source files (%d failed). Report written to: %s\n", summary.Processed, summary.Failed, summary.ReportPath)
+	fmt.Fprintf(os.Stderr, "Done. Processed %d supported modules (%d failed). Report written to: %s\n", summary.Processed, summary.Failed, summary.ReportPath)
 	return nil
 }
 
-func runSingleFileMode(opts cliOptions, registry *frontend.Registry) error {
-	result, err := analyzeFile(opts.path, opts.maxCut, opts.minCluster, registry)
+func runSingleFileMode(opts cliOptions, fsys frontend.FS, languageFrontend frontend.Frontend, mode string) error {
+	modules, err := resolveModules(fsys, languageFrontend, opts.path, mode)
+	if err != nil {
+		return err
+	}
+	if len(modules) == 0 {
+		return fmt.Errorf("no analyzable %s module for %q", languageFrontend.LanguageID(), opts.path)
+	}
+
+	result, err := analyzeModule(languageFrontend, modules[0], opts.seam())
 	if err != nil {
 		return err
 	}
@@ -152,16 +188,23 @@ func runSingleFileMode(opts cliOptions, registry *frontend.Registry) error {
 }
 
 func parseCLIOptions() (cliOptions, error) {
+	availableLanguages := "none"
+	if registry, err := newDefaultFrontendRegistry(); err == nil {
+		availableLanguages = strings.Join(registry.SupportedLanguages(), ", ")
+	}
+
 	jsonOut := flag.Bool("json", false, "Emit machine-readable JSON (file mode)")
 	maxCut := flag.Int("max-cut", 2, "Maximum number of edges to cut when searching for seams")
 	minCluster := flag.Int("min-cluster", 3, "Minimum number of entries required on each side of a seam")
 	tableMaxCol := flag.Int("table-max-col", 60, "Max width per column in ASCII table output (0 = no wrapping)")
 	reportOut := flag.String("report-out", "", "Report output path when input is a directory (default: stdout)")
+	language := flag.String("language", "", "Source language to analyze, required (one of: "+availableLanguages+")")
+	mode := flag.String("mode", "", "Resolution mode; defaults to the language's default mode")
 
 	configureUsage()
 	flag.Parse()
 
-	if err := validateCLI(flag.NArg(), *maxCut, *minCluster); err != nil {
+	if err := validateCLI(flag.NArg(), *maxCut, *minCluster, *language); err != nil {
 		return cliOptions{}, err
 	}
 
@@ -171,13 +214,16 @@ func parseCLIOptions() (cliOptions, error) {
 		minCluster:  *minCluster,
 		tableMaxCol: *tableMaxCol,
 		reportOut:   *reportOut,
+		language:    *language,
+		mode:        *mode,
 		path:        flag.Arg(0),
 	}, nil
 }
 
 func configureUsage() {
 	flag.Usage = func() {
-		fmt.Fprintf(flag.CommandLine.Output(), "Usage: %s [options] <path-to-source-file-or-directory>\n\n", os.Args[0])
+		fmt.Fprintf(flag.CommandLine.Output(), "Usage: %s -language <lang> [options] <path-to-source-file-or-directory>\n\n", os.Args[0])
+		fmt.Fprintf(flag.CommandLine.Output(), "The language is selected explicitly with -language; the file extension is not auto-detected.\n")
 		fmt.Fprintf(flag.CommandLine.Output(), "If input is a file, the CLI prints ASCII output by default (or JSON with --json).\n")
 		fmt.Fprintf(flag.CommandLine.Output(), "If input is a directory, the CLI writes a combined report to stdout by default (or to a file via -report-out).\n\n")
 		fmt.Fprintf(flag.CommandLine.Output(), "Options:\n")
@@ -185,9 +231,12 @@ func configureUsage() {
 	}
 }
 
-func validateCLI(argCount int, maxCut int, minCluster int) error {
+func validateCLI(argCount int, maxCut int, minCluster int, language string) error {
 	if argCount != 1 {
 		return usageError{showUsage: true}
+	}
+	if strings.TrimSpace(language) == "" {
+		return usageError{message: "error: -language is required"}
 	}
 	if maxCut <= 0 {
 		return usageError{message: "error: -max-cut must be > 0"}
@@ -212,28 +261,13 @@ func handleUsageError(err error) {
 	os.Exit(2)
 }
 
-func analyzeFile(path string, maxCut int, minCluster int, registry *frontend.Registry) (analysisOutput, error) {
-	data, err := os.ReadFile(path)
-	if err != nil {
-		return analysisOutput{}, fmt.Errorf("error reading file: %w", err)
-	}
-
-	src := string(data)
-	languageFrontend, ok := registry.ByPath(path)
-	if !ok {
-		supported := strings.Join(registry.SupportedLanguages(), ", ")
-		if supported == "" {
-			supported = "none"
-		}
-		return analysisOutput{}, fmt.Errorf("unsupported file type for %q (available languages: %s)", path, supported)
-	}
-
-	entries, err := languageFrontend.ParseEntries(src)
+func analyzeModule(languageFrontend frontend.Frontend, module frontend.Module, seam seamOptions) (analysisOutput, error) {
+	entries, err := languageFrontend.Analyze(module)
 	if err != nil {
 		return analysisOutput{}, fmt.Errorf("error parsing module entries: %w", err)
 	}
 
-	unitAnalyses, err := analyzeNestedUnits(languageFrontend, src, maxCut, minCluster)
+	unitAnalyses, err := analyzeNestedUnits(languageFrontend, module, seam)
 	if err != nil {
 		return analysisOutput{}, fmt.Errorf("error analyzing nested units: %w", err)
 	}
@@ -242,9 +276,49 @@ func analyzeFile(path string, maxCut int, minCluster int, registry *frontend.Reg
 	return analysisOutput{
 		NumGroups: len(islands),
 		Cohesion:  islands.Cohesion(),
-		Groups:    buildOutputGroups(entries, islands, maxCut, minCluster),
-		Classes:   buildOutputClasses(classUnitAnalyses(unitAnalyses), maxCut, minCluster),
+		Groups:    buildOutputGroups(entries, islands, seam),
+		Classes:   buildOutputClasses(classUnitAnalyses(unitAnalyses), seam),
 	}, nil
+}
+
+// resolveMode returns the concrete mode to pass to a frontend's Resolve. An
+// empty request selects the language's declared default; a non-empty request is
+// validated against the language's supported modes and rejected if unknown.
+func resolveMode(languageFrontend frontend.Frontend, requested string) (string, error) {
+	modes := languageFrontend.Modes()
+	requested = strings.TrimSpace(requested)
+	if requested == "" {
+		return defaultMode(modes), nil
+	}
+	if containsString(modes, requested) {
+		return requested, nil
+	}
+	return "", fmt.Errorf("language %q does not support mode %q (available: %s)", languageFrontend.LanguageID(), requested, strings.Join(modes, ", "))
+}
+
+func defaultMode(modes []string) string {
+	if len(modes) > 0 {
+		return modes[0]
+	}
+	return ""
+}
+
+func containsString(values []string, target string) bool {
+	for _, v := range values {
+		if v == target {
+			return true
+		}
+	}
+	return false
+}
+
+// selectFrontend looks up the frontend for an explicitly requested language.
+func selectFrontend(language string, registry *frontend.Registry) (frontend.Frontend, error) {
+	languageFrontend, ok := registry.ByLanguage(language)
+	if !ok {
+		return nil, fmt.Errorf("unknown language %q (available: %s)", language, strings.Join(registry.SupportedLanguages(), ", "))
+	}
+	return languageFrontend, nil
 }
 
 func newDefaultFrontendRegistry() (*frontend.Registry, error) {
@@ -292,32 +366,62 @@ func generateDirectoryReport(inputDir string, reportOut string, opts reportOptio
 	}
 	defer closeFn()
 
-	files, err := collectSupportedFiles(targetDir, opts.registry)
+	modules, err := resolveModules(fileSystemOrDefault(opts.fsys), opts.frontend, targetDir, opts.mode)
 	if err != nil {
-		return reportSummary{}, fmt.Errorf("error collecting source files: %w", err)
+		return reportSummary{}, fmt.Errorf("error resolving source modules: %w", err)
 	}
 
 	if err := writeReportHeader(writer, targetDir); err != nil {
 		return reportSummary{}, err
 	}
 
-	summary := reportSummary{Processed: len(files), ReportPath: reportLabel}
-	if err := writeDirectoryReportSections(writer, files, opts, &summary); err != nil {
+	summary := reportSummary{Processed: len(modules), ReportPath: reportLabel}
+	if err := writeDirectoryReportSections(writer, modules, opts, &summary); err != nil {
 		return reportSummary{}, err
 	}
 
-	if len(files) == 0 {
-		if _, err := io.WriteString(writer, "No supported source files found under: "+targetDir+"\n"); err != nil {
-			return reportSummary{}, fmt.Errorf("error writing empty report message: %w", err)
-		}
+	if err := writeEmptyReportNotice(writer, targetDir, len(modules)); err != nil {
+		return reportSummary{}, err
 	}
 
 	return summary, nil
 }
 
-func writeDirectoryReportSections(writer io.Writer, files []string, opts reportOptions, summary *reportSummary) error {
-	for _, filePath := range files {
-		failed, err := writeReportSectionForFile(writer, filePath, opts)
+func fileSystemOrDefault(fsys frontend.FS) frontend.FS {
+	if fsys != nil {
+		return fsys
+	}
+	return frontend.OSFileSystem()
+}
+
+func writeEmptyReportNotice(writer io.Writer, targetDir string, moduleCount int) error {
+	if moduleCount > 0 {
+		return nil
+	}
+	if _, err := io.WriteString(writer, "No supported source files found under: "+targetDir+"\n"); err != nil {
+		return fmt.Errorf("error writing empty report message: %w", err)
+	}
+	return nil
+}
+
+// resolveModules asks the selected language to resolve the input directory into
+// its modules, then sorts them by name so the report has a stable,
+// path-ordered layout.
+func resolveModules(fsys frontend.FS, languageFrontend frontend.Frontend, dir string, mode string) ([]frontend.Module, error) {
+	modules, err := languageFrontend.Resolve(fsys, dir, mode)
+	if err != nil {
+		return nil, err
+	}
+
+	sort.Slice(modules, func(i, j int) bool {
+		return modules[i].Name < modules[j].Name
+	})
+	return modules, nil
+}
+
+func writeDirectoryReportSections(writer io.Writer, modules []frontend.Module, opts reportOptions, summary *reportSummary) error {
+	for _, module := range modules {
+		failed, err := writeReportSectionForModule(writer, module, opts)
 		if err != nil {
 			return err
 		}
@@ -328,55 +432,27 @@ func writeDirectoryReportSections(writer io.Writer, files []string, opts reportO
 	return nil
 }
 
-func writeReportSectionForFile(writer io.Writer, filePath string, opts reportOptions) (bool, error) {
-	if err := writeReportFileHeader(writer, filePath); err != nil {
+func writeReportSectionForModule(writer io.Writer, module frontend.Module, opts reportOptions) (bool, error) {
+	if err := writeReportFileHeader(writer, module.Name); err != nil {
 		return false, err
 	}
 
-	result, err := analyzeFile(filePath, opts.maxCut, opts.minCluster, opts.registry)
+	result, err := analyzeModule(opts.frontend, module, opts.seam)
 	if err != nil {
-		if writeErr := writeReportFileError(writer, filePath, err); writeErr != nil {
+		if writeErr := writeReportFileError(writer, module.Name, err); writeErr != nil {
 			return true, writeErr
 		}
 		return true, nil
 	}
 
 	if err := writeJSONTo(writer, result); err != nil {
-		return false, fmt.Errorf("error writing report json for %q: %w", filePath, err)
+		return false, fmt.Errorf("error writing report json for %q: %w", module.Name, err)
 	}
 	if _, err := io.WriteString(writer, "\n"); err != nil {
-		return false, fmt.Errorf("error finalizing report section for %q: %w", filePath, err)
+		return false, fmt.Errorf("error finalizing report section for %q: %w", module.Name, err)
 	}
 
 	return false, nil
-}
-
-func collectSupportedFiles(dir string, registry *frontend.Registry) ([]string, error) {
-	supportedExts := supportedExtensions(registry)
-	files := make([]string, 0)
-
-	err := filepath.WalkDir(dir, func(path string, d os.DirEntry, walkErr error) error {
-		if walkErr != nil {
-			return walkErr
-		}
-		if d.IsDir() {
-			return nil
-		}
-
-		ext := strings.ToLower(filepath.Ext(path))
-		if _, ok := supportedExts[ext]; !ok {
-			return nil
-		}
-
-		files = append(files, path)
-		return nil
-	})
-	if err != nil {
-		return nil, err
-	}
-
-	sort.Strings(files)
-	return files, nil
 }
 
 func reportDestination(reportOut string) (io.Writer, string, func(), error) {
@@ -398,27 +474,6 @@ func reportDestination(reportOut string) (io.Writer, string, func(), error) {
 		_ = f.Close()
 	}
 	return f, reportPath, closeFn, nil
-}
-
-func supportedExtensions(registry *frontend.Registry) map[string]struct{} {
-	extensions := map[string]struct{}{}
-	for _, languageID := range registry.SupportedLanguages() {
-		f, ok := registry.ByLanguage(languageID)
-		if !ok {
-			continue
-		}
-		for _, ext := range f.Extensions() {
-			normalized := strings.ToLower(strings.TrimSpace(ext))
-			if normalized == "" {
-				continue
-			}
-			if !strings.HasPrefix(normalized, ".") {
-				normalized = "." + normalized
-			}
-			extensions[normalized] = struct{}{}
-		}
-	}
-	return extensions
 }
 
 func writeReportHeader(w io.Writer, targetDir string) error {
@@ -457,15 +512,15 @@ func writeReportFileError(w io.Writer, path string, fileErr error) error {
 	return nil
 }
 
-func analyzeNestedUnits(languageFrontend frontend.Frontend, src string, maxCut int, minCluster int) ([]frontend.UnitAnalysis, error) {
+func analyzeNestedUnits(languageFrontend frontend.Frontend, module frontend.Module, seam seamOptions) ([]frontend.UnitAnalysis, error) {
 	nestedAnalyzer, ok := languageFrontend.(frontend.NestedUnitAnalyzer)
 	if !ok {
 		return nil, nil
 	}
 
-	return nestedAnalyzer.AnalyzeUnitsFromString(src, frontend.AnalysisOptions{
-		MaxCutSize:     maxCut,
-		MinClusterSize: minCluster,
+	return nestedAnalyzer.AnalyzeUnits(module, frontend.AnalysisOptions{
+		MaxCutSize:     seam.maxCut,
+		MinClusterSize: seam.minCluster,
 	})
 }
 
@@ -480,20 +535,20 @@ func classUnitAnalyses(units []frontend.UnitAnalysis) []frontend.UnitAnalysis {
 	return classes
 }
 
-func buildOutputClasses(classes []frontend.UnitAnalysis, maxCutSize int, minClusterSize int) []outputClass {
+func buildOutputClasses(classes []frontend.UnitAnalysis, seam seamOptions) []outputClass {
 	out := make([]outputClass, 0, len(classes))
 	for _, c := range classes {
 		out = append(out, outputClass{
 			ClassName: c.Name,
 			NumGroups: len(c.Islands),
 			Cohesion:  c.Cohesion(),
-			Groups:    buildOutputGroups(c.Entries, c.Islands, maxCutSize, minClusterSize),
+			Groups:    buildOutputGroups(c.Entries, c.Islands, seam),
 		})
 	}
 	return out
 }
 
-func buildOutputGroups(entries []core.Entry, islands core.Islands, maxCutSize int, minClusterSize int) []outputGroup {
+func buildOutputGroups(entries []core.Entry, islands core.Islands, seam seamOptions) []outputGroup {
 	groups := make([]outputGroup, 0, len(islands))
 	for i, group := range islands {
 		groups = append(groups, outputGroup{
@@ -504,7 +559,7 @@ func buildOutputGroups(entries []core.Entry, islands core.Islands, maxCutSize in
 	}
 
 	for i, island := range islands {
-		seams := core.FindEdgeSeams(island, maxCutSize, minClusterSize)
+		seams := core.FindEdgeSeams(island, seam.maxCut, seam.minCluster)
 		for seamIndex, partition := range seams {
 			if len(partition) != 2 {
 				continue

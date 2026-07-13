@@ -20,19 +20,20 @@ func TestNewFrontend_Metadata(t *testing.T) {
 	}
 }
 
-func TestNewFrontend_ParseEntriesDelegatesToParser(t *testing.T) {
+func TestNewFrontend_AnalyzeDelegatesToParser(t *testing.T) {
 	f := NewFrontend()
 
-	entries, err := f.ParseEntries("const A = 1; const B = A + 1;")
+	module := frontend.Module{Files: []frontend.SourceFile{{Path: "test.ts", Src: "const A = 1; const B = A + 1;"}}}
+	entries, err := f.Analyze(module)
 	if err != nil {
-		t.Fatalf("parse entries failed: %v", err)
+		t.Fatalf("analyze failed: %v", err)
 	}
 	if len(entries) != 2 {
 		t.Fatalf("expected 2 entries, got %d (%#v)", len(entries), entries)
 	}
 }
 
-func TestTSXFrontend_AnalyzeUnitsFromString_ProducesClassUnits(t *testing.T) {
+func TestTSXFrontend_AnalyzeUnits_ProducesClassUnits(t *testing.T) {
 	f := NewFrontend()
 	analyzer, ok := f.(frontend.NestedUnitAnalyzer)
 	if !ok {
@@ -45,7 +46,8 @@ func TestTSXFrontend_AnalyzeUnitsFromString_ProducesClassUnits(t *testing.T) {
 	}
 	`
 
-	units, err := analyzer.AnalyzeUnitsFromString(src, frontend.AnalysisOptions{MaxCutSize: 2, MinClusterSize: 2})
+	module := frontend.Module{Files: []frontend.SourceFile{{Path: "test.ts", Src: src}}}
+	units, err := analyzer.AnalyzeUnits(module, frontend.AnalysisOptions{MaxCutSize: 2, MinClusterSize: 2})
 	if err != nil {
 		t.Fatalf("analyze units failed: %v", err)
 	}

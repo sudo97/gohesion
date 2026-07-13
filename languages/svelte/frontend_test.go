@@ -20,7 +20,7 @@ func TestNewFrontend_Metadata(t *testing.T) {
 	}
 }
 
-func TestSvelteFrontend_AnalyzeUnitsFromString_ProducesClassUnitsFromScriptBlocks(t *testing.T) {
+func TestSvelteFrontend_AnalyzeUnits_ProducesClassUnitsFromScriptBlocks(t *testing.T) {
 	f := NewFrontend()
 	analyzer, ok := f.(frontend.NestedUnitAnalyzer)
 	if !ok {
@@ -36,7 +36,8 @@ func TestSvelteFrontend_AnalyzeUnitsFromString_ProducesClassUnitsFromScriptBlock
 	</script>
 	`
 
-	units, err := analyzer.AnalyzeUnitsFromString(src, frontend.AnalysisOptions{MaxCutSize: 2, MinClusterSize: 2})
+	module := frontend.Module{Files: []frontend.SourceFile{{Path: "Component.svelte", Src: src}}}
+	units, err := analyzer.AnalyzeUnits(module, frontend.AnalysisOptions{MaxCutSize: 2, MinClusterSize: 2})
 	if err != nil {
 		t.Fatalf("analyze units failed: %v", err)
 	}

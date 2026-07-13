@@ -3,6 +3,8 @@ package haskell
 import (
 	"reflect"
 	"testing"
+
+	"gohesion/frontend"
 )
 
 func TestNewFrontend_Metadata(t *testing.T) {
@@ -18,12 +20,13 @@ func TestNewFrontend_Metadata(t *testing.T) {
 	}
 }
 
-func TestNewFrontend_ParseEntriesDelegatesToParser(t *testing.T) {
+func TestNewFrontend_AnalyzeDelegatesToParser(t *testing.T) {
 	f := NewFrontend()
 
-	entries, err := f.ParseEntries("a = 1\nb = a\n")
+	module := frontend.Module{Files: []frontend.SourceFile{{Path: "Test.hs", Src: "a = 1\nb = a\n"}}}
+	entries, err := f.Analyze(module)
 	if err != nil {
-		t.Fatalf("parse entries failed: %v", err)
+		t.Fatalf("analyze failed: %v", err)
 	}
 	if len(entries) != 2 {
 		t.Fatalf("expected 2 entries, got %d (%#v)", len(entries), entries)
