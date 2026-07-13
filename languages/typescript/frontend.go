@@ -23,12 +23,33 @@ func (TSXFrontend) Extensions() []string {
 	return []string{".ts", ".tsx", ".mts", ".cts"}
 }
 
+const (
+	modeFile   = "file"
+	modeBarrel = "barrel"
+)
+
 func (TSXFrontend) Modes() []string {
-	return []string{"file"}
+	return []string{modeFile, modeBarrel}
 }
 
-// Resolve treats every TypeScript source file as its own module.
-func (f TSXFrontend) Resolve(fsys frontend.FS, path string, _ string) ([]frontend.Module, error) {
+// Resolve turns the input path into modules.
+//
+//   - "file" (the default): every source file is its own module.
+//   - "barrel": try to recognize barrel files — an index that re-exports from
+//     local siblings — and group a barrel with the files it re-exports. Any file
+//     that is not part of a barrel falls back to its own single-file module, so
+//     a tree with no barrels resolves exactly like file mode.
+//
+// A resolved module (single- or multi-file) is analyzed as a whole by Analyze.
+func (f TSXFrontend) Resolve(fsys frontend.FS, path string, mode string) ([]frontend.Module, error) {
+	if mode == modeBarrel {
+		return f.resolveBarrel(fsys, path)
+	}
+	return f.resolveFile(fsys, path)
+}
+
+// resolveFile treats every TypeScript source file as its own module.
+func (f TSXFrontend) resolveFile(fsys frontend.FS, path string) ([]frontend.Module, error) {
 	var modules []frontend.Module
 	walkErr := fsys.WalkFiles(path, func(p string) error {
 		if !matchesExtension(p, f.Extensions()) {
@@ -40,7 +61,7 @@ func (f TSXFrontend) Resolve(fsys frontend.FS, path string, _ string) ([]fronten
 		}
 		modules = append(modules, frontend.Module{
 			Name:  p,
-			Mode:  "file",
+			Mode:  modeFile,
 			Files: []frontend.SourceFile{{Path: p, Src: string(data)}},
 		})
 		return nil
@@ -52,24 +73,25 @@ func (f TSXFrontend) Resolve(fsys frontend.FS, path string, _ string) ([]fronten
 }
 
 func (TSXFrontend) Analyze(m frontend.Module) ([]core.Entry, error) {
-	return ParseEntries(m.Source())
+	return analyzeModuleFiles(m.Files)
 }
 
 func (TSXFrontend) AnalyzeUnits(m frontend.Module, opts frontend.AnalysisOptions) ([]frontend.UnitAnalysis, error) {
-	classes, err := AnalyzeClassesFromString(m.Source(), opts.MaxCutSize, opts.MinClusterSize)
-	if err != nil {
-		return nil, err
-	}
-
-	units := make([]frontend.UnitAnalysis, 0, len(classes))
-	for _, class := range classes {
-		units = append(units, frontend.UnitAnalysis{
-			Kind:    frontend.UnitKindClass,
-			Name:    class.ClassName,
-			Entries: class.Members,
-			Islands: class.Islands,
-			Seams:   class.Seams,
-		})
+	units := make([]frontend.UnitAnalysis, 0)
+	for _, file := range m.Files {
+		classes, err := AnalyzeClassesFromString(file.Src, opts.MaxCutSize, opts.MinClusterSize)
+		if err != nil {
+			return nil, err
+		}
+		for _, class := range classes {
+			units = append(units, frontend.UnitAnalysis{
+				Kind:    frontend.UnitKindClass,
+				Name:    class.ClassName,
+				Entries: class.Members,
+				Islands: class.Islands,
+				Seams:   class.Seams,
+			})
+		}
 	}
 	return units, nil
 }
