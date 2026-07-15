@@ -81,6 +81,19 @@ func TestGoAnalyze_UnrelatedDeclarationsStaySeparate(t *testing.T) {
 	assertIslandCount(t, entries, 2)
 }
 
+func TestGoAnalyze_SameNameBuildTaggedDeclsAllConnect(t *testing.T) {
+	// Build tags are ignored, so a package can contain several same-named decls
+	// (one per build variant). A reference to that name should connect to all of
+	// them, not leave the unmatched variants as false singletons.
+	entries := analyzeGo(t,
+		src("unix.go", "package p\nfunc check() bool { return true }\n"),
+		src("windows.go", "package p\nfunc check() bool { return false }\n"),
+		src("use.go", "package p\nfunc use() bool { return check() }\n"),
+	)
+	assertEntryCount(t, entries, 3)
+	assertIslandCount(t, entries, 1)
+}
+
 func TestGoAnalyze_LocalShadowingIsNotAnEdge(t *testing.T) {
 	entries := analyzeGo(t,
 		src("a.go", "package p\nfunc config() int { return 1 }\nfunc A() int {\n  config := 5\n  return config\n}\n"),

@@ -70,6 +70,42 @@ type FS interface {
 // OSFileSystem returns an FS backed by the local operating system.
 func OSFileSystem() FS { return osFS{} }
 
+// WithIgnore wraps an FS so that WalkFiles skips any file whose base name
+// matches one of the given globs (filepath.Match syntax, e.g. "*_test.go").
+// ReadFile and Stat pass through unchanged. It applies to every language for
+// free, since each frontend discovers its files via WalkFiles. With no patterns
+// the original FS is returned unchanged.
+func WithIgnore(fsys FS, patterns []string) FS {
+	if len(patterns) == 0 {
+		return fsys
+	}
+	return ignoreFS{FS: fsys, patterns: patterns}
+}
+
+type ignoreFS struct {
+	FS
+	patterns []string
+}
+
+func (f ignoreFS) WalkFiles(root string, fn func(path string) error) error {
+	return f.FS.WalkFiles(root, func(path string) error {
+		if f.ignored(path) {
+			return nil
+		}
+		return fn(path)
+	})
+}
+
+func (f ignoreFS) ignored(path string) bool {
+	base := filepath.Base(path)
+	for _, pattern := range f.patterns {
+		if ok, _ := filepath.Match(pattern, base); ok {
+			return true
+		}
+	}
+	return false
+}
+
 type osFS struct{}
 
 func (osFS) ReadFile(name string) ([]byte, error) { return os.ReadFile(name) }
@@ -88,6 +124,12 @@ func (osFS) WalkFiles(root string, fn func(path string) error) error {
 	})
 }
 
+// ResolveOptions configures how an input path is turned into modules.
+type ResolveOptions struct {
+	// Mode is the language-specific resolution mode; empty selects the default.
+	Mode string
+}
+
 type Frontend interface {
 	LanguageID() string
 	Extensions() []string
@@ -97,8 +139,8 @@ type Frontend interface {
 	// Resolve turns an input path (a file or a directory) into the modules to
 	// analyze. Each language owns this end to end: it selects the files that
 	// belong to it and groups them into modules according to its own model and
-	// the requested mode.
-	Resolve(fsys FS, path string, mode string) ([]Module, error)
+	// the requested options.
+	Resolve(fsys FS, path string, opts ResolveOptions) ([]Module, error)
 	// Analyze parses one resolved module into its declaration-dependency graph.
 	Analyze(m Module) ([]core.Entry, error)
 }

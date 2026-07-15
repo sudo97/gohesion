@@ -32,6 +32,7 @@ Useful flags:
   - `file` — one module per source file (typescript, svelte, php, haskell)
   - `barrel` — typescript; groups an `index` file that re-exports from local siblings together with those siblings, and otherwise falls back to `file`
   - `package` — go (only mode); one module per package (directory), and a single file expands to its whole enclosing package
+- `-ignore` (default: unset): comma-separated filename globs to exclude, applied to every language (e.g. `-ignore '*_test.go'` for Go, `-ignore '*.test.ts,*.spec.ts'` for TypeScript)
 - `-max-cut` (default `2`): max number of edges removed when searching seams
 - `-min-cluster` (default `3`): minimum size required on both seam sides
 - `-table-max-col` (default `60`): max ASCII table column width (`0` disables wrapping)

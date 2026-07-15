@@ -60,7 +60,7 @@ func TestResolveBarrel_FallsBackToSingleFileWhenNoBarrel(t *testing.T) {
 	barrelModules := resolveBarrelModules(t, root)
 
 	// With no barrels, barrel mode must produce exactly the file-mode result.
-	fileModules, err := NewFrontend().Resolve(frontend.OSFileSystem(), root, "file")
+	fileModules, err := NewFrontend().Resolve(frontend.OSFileSystem(), root, frontend.ResolveOptions{Mode: "file"})
 	if err != nil {
 		t.Fatalf("resolve file mode failed: %v", err)
 	}
@@ -210,7 +210,7 @@ func writeTSFile(t *testing.T, path string, content string) {
 
 func resolveBarrelModules(t *testing.T, path string) []frontend.Module {
 	t.Helper()
-	modules, err := NewFrontend().Resolve(frontend.OSFileSystem(), path, "barrel")
+	modules, err := NewFrontend().Resolve(frontend.OSFileSystem(), path, frontend.ResolveOptions{Mode: "barrel"})
 	if err != nil {
 		t.Fatalf("resolve barrel failed: %v", err)
 	}

@@ -84,6 +84,7 @@ type cliOptions struct {
 	reportOut   string
 	language    string
 	mode        string
+	ignore      string
 	path        string
 }
 
@@ -93,7 +94,7 @@ func (o cliOptions) seam() seamOptions {
 
 type reportOptions struct {
 	seam     seamOptions
-	mode     string
+	resolve  frontend.ResolveOptions
 	fsys     frontend.FS
 	frontend frontend.Frontend
 }
@@ -134,8 +135,13 @@ func runWithOptions(opts cliOptions) error {
 	if err != nil {
 		return err
 	}
+	resolveOpts := frontend.ResolveOptions{Mode: mode}
 
-	fsys := frontend.OSFileSystem()
+	ignorePatterns, err := parseIgnorePatterns(opts.ignore)
+	if err != nil {
+		return err
+	}
+	fsys := frontend.WithIgnore(frontend.OSFileSystem(), ignorePatterns)
 
 	inputInfo, err := fsys.Stat(opts.path)
 	if err != nil {
@@ -143,15 +149,15 @@ func runWithOptions(opts cliOptions) error {
 	}
 
 	if inputInfo.IsDir() {
-		return runDirectoryMode(opts, fsys, languageFrontend, mode)
+		return runDirectoryMode(opts, fsys, languageFrontend, resolveOpts)
 	}
-	return runSingleFileMode(opts, fsys, languageFrontend, mode)
+	return runSingleFileMode(opts, fsys, languageFrontend, resolveOpts)
 }
 
-func runDirectoryMode(opts cliOptions, fsys frontend.FS, languageFrontend frontend.Frontend, mode string) error {
+func runDirectoryMode(opts cliOptions, fsys frontend.FS, languageFrontend frontend.Frontend, resolveOpts frontend.ResolveOptions) error {
 	summary, err := generateDirectoryReport(opts.path, opts.reportOut, reportOptions{
 		seam:     opts.seam(),
-		mode:     mode,
+		resolve:  resolveOpts,
 		fsys:     fsys,
 		frontend: languageFrontend,
 	})
@@ -163,8 +169,8 @@ func runDirectoryMode(opts cliOptions, fsys frontend.FS, languageFrontend fronte
 	return nil
 }
 
-func runSingleFileMode(opts cliOptions, fsys frontend.FS, languageFrontend frontend.Frontend, mode string) error {
-	modules, err := resolveModules(fsys, languageFrontend, opts.path, mode)
+func runSingleFileMode(opts cliOptions, fsys frontend.FS, languageFrontend frontend.Frontend, resolveOpts frontend.ResolveOptions) error {
+	modules, err := resolveModules(fsys, languageFrontend, opts.path, resolveOpts)
 	if err != nil {
 		return err
 	}
@@ -201,6 +207,7 @@ func parseCLIOptions() (cliOptions, error) {
 	reportOut := flag.String("report-out", "", "Report output path when input is a directory (default: stdout)")
 	language := flag.String("language", "", "Source language to analyze, required (one of: "+availableLanguages+")")
 	mode := flag.String("mode", "", "Resolution mode; defaults to the language's default mode")
+	ignore := flag.String("ignore", "", "Comma-separated filename globs to exclude from analysis (e.g. '*_test.go' or '*.test.ts,*.spec.ts')")
 
 	configureUsage()
 	flag.Parse()
@@ -217,8 +224,26 @@ func parseCLIOptions() (cliOptions, error) {
 		reportOut:   *reportOut,
 		language:    *language,
 		mode:        *mode,
+		ignore:      *ignore,
 		path:        flag.Arg(0),
 	}, nil
+}
+
+// parseIgnorePatterns splits the comma-separated -ignore value into globs and
+// validates each against filepath.Match syntax.
+func parseIgnorePatterns(raw string) ([]string, error) {
+	var patterns []string
+	for _, part := range strings.Split(raw, ",") {
+		pattern := strings.TrimSpace(part)
+		if pattern == "" {
+			continue
+		}
+		if _, err := filepath.Match(pattern, ""); err != nil {
+			return nil, fmt.Errorf("invalid -ignore pattern %q: %w", pattern, err)
+		}
+		patterns = append(patterns, pattern)
+	}
+	return patterns, nil
 }
 
 func configureUsage() {
@@ -370,7 +395,7 @@ func generateDirectoryReport(inputDir string, reportOut string, opts reportOptio
 	}
 	defer closeFn()
 
-	modules, err := resolveModules(fileSystemOrDefault(opts.fsys), opts.frontend, targetDir, opts.mode)
+	modules, err := resolveModules(fileSystemOrDefault(opts.fsys), opts.frontend, targetDir, opts.resolve)
 	if err != nil {
 		return reportSummary{}, fmt.Errorf("error resolving source modules: %w", err)
 	}
@@ -411,8 +436,8 @@ func writeEmptyReportNotice(writer io.Writer, targetDir string, moduleCount int)
 // resolveModules asks the selected language to resolve the input directory into
 // its modules, then sorts them by name so the report has a stable,
 // path-ordered layout.
-func resolveModules(fsys frontend.FS, languageFrontend frontend.Frontend, dir string, mode string) ([]frontend.Module, error) {
-	modules, err := languageFrontend.Resolve(fsys, dir, mode)
+func resolveModules(fsys frontend.FS, languageFrontend frontend.Frontend, dir string, opts frontend.ResolveOptions) ([]frontend.Module, error) {
+	modules, err := languageFrontend.Resolve(fsys, dir, opts)
 	if err != nil {
 		return nil, err
 	}

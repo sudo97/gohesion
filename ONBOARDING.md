@@ -127,21 +127,23 @@ Outputs are available as:
 1. Parse CLI flags:
    - `-language` (**required**; the language is chosen explicitly, not by extension)
    - `-mode` (optional; defaults to the language's default mode)
+   - `-ignore` (optional; comma-separated filename globs excluded from analysis)
    - `--json`
    - `-max-cut`
    - `-min-cluster`
    - `-table-max-col`
    - `-report-out` (optional; defaults to stdout in directory mode)
-2. Build frontend registry and register TypeScript + Svelte + PHP + Haskell frontends.
+2. Build frontend registry and register TypeScript + Svelte + PHP + Haskell + Go frontends.
 3. Select the frontend for `-language` (`selectFrontend` -> `Registry.ByLanguage`) and resolve the requested mode against the language's `Modes()` (`resolveMode`, which rejects unknown modes).
-4. Inspect input path type.
-5. If input is a **file**:
-   - resolve the path into modules via `Frontend.Resolve(fs, path, mode)`
+4. Build the filesystem: `frontend.OSFileSystem()` wrapped with `frontend.WithIgnore(...)` for any `-ignore` globs. The wrapper filters `WalkFiles`, so exclusion applies to every language for free (no per-language handling).
+5. Inspect input path type.
+6. If input is a **file**:
+   - resolve the path into modules via `Frontend.Resolve(fs, path, opts)` (`opts` bundles the mode)
    - analyze the resolved module via `Frontend.Analyze`
    - optionally run nested-unit analysis (`NestedUnitAnalyzer`)
    - compute islands/cohesion and seam details
    - emit JSON (`--json`) or ASCII
-6. If input is a **directory**:
+7. If input is a **directory**:
    - the selected language resolves the directory into its modules via `Frontend.Resolve`
    - analyze each module
    - append each result as JSON into one combined report destination (`stdout` by default or file via `-report-out`)
@@ -278,12 +280,17 @@ type Frontend interface {
     LanguageID() string
     Extensions() []string
     Modes() []string                                       // supported modes; Modes()[0] is the default
-    Resolve(fsys FS, path string, mode string) ([]Module, error)
+    Resolve(fsys FS, path string, opts ResolveOptions) ([]Module, error)
     Analyze(m Module) ([]core.Entry, error)
+}
+
+// ResolveOptions bundles the resolution knobs (currently just the mode).
+type ResolveOptions struct {
+    Mode string
 }
 ```
 
-Each language **owns resolution end to end**: given an input path (file or directory) and a mode, `Resolve` selects the files that belong to it and groups them into modules according to its own module model. `Analyze` then parses one resolved module into its declaration-dependency graph.
+Each language **owns resolution end to end**: given an input path (file or directory) and `opts`, `Resolve` selects the files that belong to it and groups them into modules according to its own module model. `Analyze` then parses one resolved module into its declaration-dependency graph.
 
 ### Resolution model (`Module`, `SourceFile`, `FS`)
 
@@ -307,7 +314,9 @@ type FS interface {
 }
 ```
 
-A `Module` is the unit of analysis. The four current languages are **one file per module** (their `Resolve` walks the path, filters by their own extensions, and emits one single-file `Module` each, with `Modes()` = `["file"]`). The interface deliberately allows a module to hold many files so a future language whose module spans several files (e.g. a Go package or a TS barrel) can group them without any change to `core/` or the CLI.
+A `Module` is the unit of analysis, and it may hold one file or many. TypeScript, Svelte, PHP, and Haskell are one-file-per-module by default; TypeScript `barrel` mode and Go `package` mode produce multi-file modules. Because the interface allows many files per module, adding such a language needs no change to `core/` or the CLI.
+
+**File exclusion is generic, not per-language.** `frontend.WithIgnore(fsys, patterns)` wraps an `FS` so `WalkFiles` skips files whose base name matches a glob (`ReadFile`/`Stat` pass through). Since every frontend discovers its files via `WalkFiles`, the `-ignore` flag applies uniformly to all languages with zero per-language code — e.g. `-ignore '*_test.go'` removes Go test files (and, with them, external `_test` packages).
 
 ### Optional nested analysis
 
@@ -491,7 +500,7 @@ Minimal steps:
    - `LanguageID()`
    - `Extensions()`
    - `Modes()` (declare the supported modes; the first is the default)
-   - `Resolve(fsys, path, mode)` — own the grouping of files into `Module`s (file-per-module, package, barrel, …)
+   - `Resolve(fsys, path, opts)` — own the grouping of files into `Module`s (file-per-module, package, barrel, …)
    - `Analyze(m Module)` — parse one module into `[]core.Entry`
 3. Optionally implement `frontend.NestedUnitAnalyzer` (`AnalyzeUnits(m Module, opts)`).
 4. Register it in `newDefaultFrontendRegistry()` in `main.go`.
@@ -569,7 +578,7 @@ For a new language `<lang>`:
    - `LanguageID()`
    - `Extensions()`
    - `Modes()`
-   - `Resolve(fsys, path, mode)` (the language owns how paths become modules)
+   - `Resolve(fsys, path, opts)` (the language owns how paths become modules)
    - `Analyze(m Module)`
 3. optionally implement `frontend.NestedUnitAnalyzer` (`AnalyzeUnits`) for class-like nested analysis
 4. register the frontend in `newDefaultFrontendRegistry()` (`main.go`)

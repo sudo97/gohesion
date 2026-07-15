@@ -25,7 +25,7 @@ func (f fakeFrontend) Modes() []string {
 	return []string{"file"}
 }
 
-func (f fakeFrontend) Resolve(_ FS, _ string, _ string) ([]Module, error) {
+func (f fakeFrontend) Resolve(_ FS, _ string, _ ResolveOptions) ([]Module, error) {
 	return nil, nil
 }
 

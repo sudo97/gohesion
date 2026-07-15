@@ -28,7 +28,7 @@ func (Frontend) Modes() []string {
 }
 
 // Resolve treats every PHP source file as its own module.
-func (f Frontend) Resolve(fsys frontend.FS, path string, _ string) ([]frontend.Module, error) {
+func (f Frontend) Resolve(fsys frontend.FS, path string, _ frontend.ResolveOptions) ([]frontend.Module, error) {
 	var modules []frontend.Module
 	walkErr := fsys.WalkFiles(path, func(p string) error {
 		if !matchesExtension(p, f.Extensions()) {

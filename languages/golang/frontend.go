@@ -36,42 +36,58 @@ type packageKey struct {
 // Resolve groups the .go files of each package (a directory + package clause)
 // into one module. A directory input yields one module per package found
 // beneath it; a single-file input still expands to its whole enclosing package.
-func (f Frontend) Resolve(fsys frontend.FS, path string, _ string) ([]frontend.Module, error) {
+// (File exclusion, e.g. of *_test.go, is applied generically upstream via
+// frontend.WithIgnore, so it needs no handling here.)
+func (f Frontend) Resolve(fsys frontend.FS, path string, _ frontend.ResolveOptions) ([]frontend.Module, error) {
 	info, err := fsys.Stat(path)
 	if err != nil {
 		return nil, fmt.Errorf("error reading input path: %w", err)
 	}
 
 	// A Go package is one directory, so a file expands to its own directory.
-	root, singleDir := path, false
+	filter := walkFilter{root: path, singleDir: false}
 	if !info.IsDir() {
-		root, singleDir = filepath.Dir(path), true
+		filter.root, filter.singleDir = filepath.Dir(path), true
 	}
 
-	groups, order, err := collectPackages(fsys, root, singleDir)
+	groups, order, err := collectPackages(fsys, filter)
 	if err != nil {
 		return nil, err
 	}
 	return buildPackageModules(order, groups), nil
 }
 
-// collectPackages walks root and buckets .go files by (directory, package
-// clause). When singleDir is set (single-file input), only files directly in
-// root are kept, since a package never spans directories.
-func collectPackages(fsys frontend.FS, root string, singleDir bool) (map[packageKey][]frontend.SourceFile, []packageKey, error) {
+// walkFilter decides which walked paths belong to the package(s) being resolved.
+type walkFilter struct {
+	root      string
+	singleDir bool
+}
+
+func (w walkFilter) includes(path string) bool {
+	if !isGoFile(path) {
+		return false
+	}
+	if w.singleDir {
+		return filepath.Dir(path) == w.root // a package never spans directories
+	}
+	return true
+}
+
+// collectPackages walks the filter's root and buckets included .go files by
+// (directory, package clause).
+func collectPackages(fsys frontend.FS, filter walkFilter) (map[packageKey][]frontend.SourceFile, []packageKey, error) {
 	groups := map[packageKey][]frontend.SourceFile{}
 	var order []packageKey
 
-	err := fsys.WalkFiles(root, func(p string) error {
-		dir := filepath.Dir(p)
-		if !includeGoFile(p, dir, root, singleDir) {
+	err := fsys.WalkFiles(filter.root, func(p string) error {
+		if !filter.includes(p) {
 			return nil
 		}
 		src, err := readSource(fsys, p)
 		if err != nil {
 			return err
 		}
-		key := packageKey{dir: dir, pkg: packageName(src)}
+		key := packageKey{dir: filepath.Dir(p), pkg: packageName(src)}
 		if _, seen := groups[key]; !seen {
 			order = append(order, key)
 		}
@@ -92,30 +108,36 @@ func buildPackageModules(order []packageKey, groups map[packageKey][]frontend.So
 		return order[i].pkg < order[j].pkg
 	})
 
+	packagesPerDir := map[string]int{}
+	for _, key := range order {
+		packagesPerDir[key.dir]++
+	}
+
 	modules := make([]frontend.Module, 0, len(order))
 	for _, key := range order {
 		files := groups[key]
 		sort.Slice(files, func(i, j int) bool { return files[i].Path < files[j].Path })
-		modules = append(modules, frontend.Module{Name: key.dir, Mode: "package", Files: files})
+		modules = append(modules, frontend.Module{
+			Name:  moduleName(key, packagesPerDir[key.dir]),
+			Mode:  "package",
+			Files: files,
+		})
 	}
 	return modules
 }
 
-func isGoFile(path string) bool {
-	return strings.ToLower(filepath.Ext(path)) == ".go"
+// moduleName disambiguates the directory with the package clause only when the
+// directory holds more than one package (e.g. `foo` alongside external tests
+// `foo_test`); otherwise the directory alone is the name.
+func moduleName(key packageKey, packagesInDir int) string {
+	if packagesInDir > 1 {
+		return key.dir + " [" + key.pkg + "]"
+	}
+	return key.dir
 }
 
-// includeGoFile reports whether a walked path belongs to the package being
-// resolved: it must be a .go file, and for single-file input it must live
-// directly in the target directory (a package never spans directories).
-func includeGoFile(path string, dir string, root string, singleDir bool) bool {
-	if !isGoFile(path) {
-		return false
-	}
-	if singleDir {
-		return dir == root
-	}
-	return true
+func isGoFile(path string) bool {
+	return strings.ToLower(filepath.Ext(path)) == ".go"
 }
 
 func readSource(fsys frontend.FS, path string) (string, error) {

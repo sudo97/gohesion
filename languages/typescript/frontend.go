@@ -41,8 +41,8 @@ func (TSXFrontend) Modes() []string {
 //     a tree with no barrels resolves exactly like file mode.
 //
 // A resolved module (single- or multi-file) is analyzed as a whole by Analyze.
-func (f TSXFrontend) Resolve(fsys frontend.FS, path string, mode string) ([]frontend.Module, error) {
-	if mode == modeBarrel {
+func (f TSXFrontend) Resolve(fsys frontend.FS, path string, opts frontend.ResolveOptions) ([]frontend.Module, error) {
+	if opts.Mode == modeBarrel {
 		return f.resolveBarrel(fsys, path)
 	}
 	return f.resolveFile(fsys, path)

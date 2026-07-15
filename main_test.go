@@ -120,7 +120,7 @@ func TestAnalyzeFile_SingleFileStillWorks(t *testing.T) {
 	mustWriteFile(t, filePath, "const one = 1\nconst two = one\n")
 
 	languageFrontend := mustFrontend(t, "typescript")
-	modules, err := resolveModules(frontend.OSFileSystem(), languageFrontend, filePath, "file")
+	modules, err := resolveModules(frontend.OSFileSystem(), languageFrontend, filePath, frontend.ResolveOptions{Mode: "file"})
 	if err != nil {
 		t.Fatalf("resolveModules failed: %v", err)
 	}

@@ -61,9 +61,9 @@ func analyzePackage(files []frontend.SourceFile) ([]core.Entry, error) {
 		builder.extractFile(root, code)
 	}
 
-	nameToID := declarationNameIndex(builder.decls)
+	nameToIDs := declarationNameIndex(builder.decls)
 	for _, decl := range builder.decls {
-		decl.deps = resolveDeclDeps(decl, nameToID)
+		decl.deps = resolveDeclDeps(decl, nameToIDs)
 	}
 	return builder.entries(), nil
 }
@@ -199,33 +199,35 @@ func (b *packageBuilder) add(info declInfo) {
 	b.nextID++
 }
 
-// declarationNameIndex maps a referenceable package-level name to its node id.
-// Methods are excluded: they are reachable only through a receiver, never a bare
-// name, so they never resolve as a dependency target.
-func declarationNameIndex(decls []*goDecl) map[string]int {
-	nameToID := map[string]int{}
+// declarationNameIndex maps a referenceable package-level name to the ids that
+// declare it. It is usually one id per name, but build tags are ignored, so a
+// name can have several build-variant declarations; a reference links to all of
+// them. Methods are excluded: they are reachable only through a receiver, never
+// a bare name, so they never resolve as a dependency target.
+func declarationNameIndex(decls []*goDecl) map[string][]int {
+	nameToIDs := map[string][]int{}
 	for _, decl := range decls {
 		if decl.isMethod || decl.name == "" {
 			continue
 		}
-		nameToID[decl.name] = decl.id
+		nameToIDs[decl.name] = append(nameToIDs[decl.name], decl.id)
 	}
-	return nameToID
+	return nameToIDs
 }
 
-func resolveDeclDeps(decl *goDecl, nameToID map[string]int) []int {
+func resolveDeclDeps(decl *goDecl, nameToIDs map[string][]int) []int {
 	deps := depSet{self: decl.id, ids: map[int]struct{}{}}
 
 	locals := collectLocalBindings(decl.node, decl.code)
 	for _, ref := range collectReferenceNames(decl.node, decl.code) {
 		if ref != decl.name && !locals[ref] {
-			deps.addName(ref, nameToID)
+			deps.addName(ref, nameToIDs)
 		}
 	}
 
 	// A method is always connected to its receiver type ("" is a harmless no-op).
 	if decl.isMethod {
-		deps.addName(decl.receiverType, nameToID)
+		deps.addName(decl.receiverType, nameToIDs)
 	}
 
 	return deps.sorted()
@@ -238,9 +240,11 @@ type depSet struct {
 	ids  map[int]struct{}
 }
 
-func (d depSet) addName(name string, nameToID map[string]int) {
-	if id, ok := nameToID[name]; ok && id != d.self {
-		d.ids[id] = struct{}{}
+func (d depSet) addName(name string, nameToIDs map[string][]int) {
+	for _, id := range nameToIDs[name] {
+		if id != d.self {
+			d.ids[id] = struct{}{}
+		}
 	}
 }
 
