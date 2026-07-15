@@ -6,7 +6,7 @@ This document describes the **current** codebase layout and architecture of gohe
 
 ## 1) What the project does
 
-gohesion analyzes TypeScript/TSX, Svelte, PHP, and Haskell source files and produces dependency-graph insights at two levels:
+gohesion analyzes TypeScript/TSX, Svelte, PHP, Haskell, and Go source and produces dependency-graph insights at two levels:
 
 1. **Module level**
    - declarations/imports become graph nodes (`Entry`)
@@ -18,6 +18,8 @@ gohesion analyzes TypeScript/TSX, Svelte, PHP, and Haskell source files and prod
    - class members become nodes
    - member references (`this.x`, `ClassName.x`) become edges
    - islands/cohesion/seams are computed per class
+
+Go is **package-level only** (no class level): a Go module is a whole package (all `.go` files in a directory), nodes are the package-level declarations, and edges connect a declaration to another package-level declaration it names — plus every method to its receiver type. Imports are not nodes, so cross-package references drop out.
 
 Outputs are available as:
 
@@ -54,9 +56,12 @@ Outputs are available as:
 │   │   ├── module_parser.go
 │   │   ├── class_analysis.go
 │   │   └── ast_helpers.go
-│   └── haskell/
+│   ├── haskell/
+│   │   ├── frontend.go
+│   │   └── module_parser.go
+│   └── golang/
 │       ├── frontend.go
-│       └── module_parser.go
+│       └── package_parser.go
 ├── README.md
 └── ONBOARDING.md
 ```
@@ -77,9 +82,10 @@ Outputs are available as:
   - articulation-point detection (Tarjan low-link)
 
 - `frontend/` (language abstraction)
-  - `Frontend` interface for module parsing
+  - `Frontend` interface (`Modes`/`Resolve`/`Analyze`) — each language owns how a path becomes modules
   - optional `NestedUnitAnalyzer` interface for class-like units
-  - registry with extension-based language dispatch
+  - `Module`/`SourceFile`/`FS` resolution types
+  - registry keyed by language id (CLI dispatch via `-language`) and by extension
 
 - `languages/typescript/` (concrete TypeScript frontend)
   - tree-sitter TSX parser integration
@@ -104,6 +110,13 @@ Outputs are available as:
   - tree-sitter-haskell parser integration
   - module-level declaration/import extraction (`function/value`, `type`, `data`, `newtype`, `class`, `import`)
   - local-scope-aware dependency resolution for common Haskell constructs (`let`, `where`, lambdas, `case`, `do` binds)
+
+- `languages/golang/` (concrete Go frontend, package-level only)
+  - tree-sitter-go parser integration
+  - `Resolve` groups `.go` files into packages by `(directory, package clause)`; a single-file input expands to its whole enclosing package
+  - `Analyze` unions every file's package-level declarations (funcs, methods, types, consts, vars) into one graph
+  - edges: a declaration to any package-level declaration it names, plus each method to its receiver type; imports are not nodes (cross-package selectors drop out); local bindings are excluded so shadowing is not a false edge
+  - includes in-package `_test.go` files (they are part of the package)
 
 ---
 

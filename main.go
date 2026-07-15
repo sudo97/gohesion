@@ -13,6 +13,7 @@ import (
 
 	"gohesion/core"
 	"gohesion/frontend"
+	"gohesion/languages/golang"
 	"gohesion/languages/haskell"
 	"gohesion/languages/php"
 	"gohesion/languages/svelte"
@@ -333,6 +334,9 @@ func newDefaultFrontendRegistry() (*frontend.Registry, error) {
 		return nil, err
 	}
 	if err := registry.Register(haskell.NewFrontend()); err != nil {
+		return nil, err
+	}
+	if err := registry.Register(golang.NewFrontend()); err != nil {
 		return nil, err
 	}
 	return registry, nil

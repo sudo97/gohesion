@@ -1,6 +1,6 @@
 # gohesion
 
-`gohesion` analyzes TypeScript, Svelte, PHP, and Haskell source files and builds dependency graphs to surface:
+`gohesion` analyzes TypeScript, Svelte, PHP, Haskell, and Go source and builds dependency graphs to surface:
 
 - **islands** (connected components of declarations)
 - **cohesion** (how concentrated dependencies are)
@@ -27,8 +27,11 @@ go run . -language typescript --json <path-to-file.ts>
 
 Useful flags:
 
-- `-language` (**required**): source language to analyze — one of `typescript`, `svelte`, `php`, `haskell`
-- `-mode` (default: the language's default mode): how the input path is resolved into modules; currently every language supports only `file` (one module per source file)
+- `-language` (**required**): source language to analyze — one of `typescript`, `svelte`, `php`, `haskell`, `go`
+- `-mode` (default: the language's default): how the input path is grouped into modules. Modes are language-specific:
+  - `file` — one module per source file (typescript, svelte, php, haskell)
+  - `barrel` — typescript; groups an `index` file that re-exports from local siblings together with those siblings, and otherwise falls back to `file`
+  - `package` — go (only mode); one module per package (directory), and a single file expands to its whole enclosing package
 - `-max-cut` (default `2`): max number of edges removed when searching seams
 - `-min-cluster` (default `3`): minimum size required on both seam sides
 - `-table-max-col` (default `60`): max ASCII table column width (`0` disables wrapping)
@@ -50,6 +53,7 @@ Language frontends currently implemented:
 - `svelte` via tree-sitter-svelte grammar + TypeScript script extraction
 - `php` via tree-sitter-php grammar
 - `haskell` via tree-sitter-haskell grammar
+- `go` via tree-sitter-go grammar (package-level analysis)
 
 Recognized extensions (per language, used by that language to select its own files):
 
@@ -57,6 +61,7 @@ Recognized extensions (per language, used by that language to select its own fil
 - svelte: `.svelte`
 - php: `.php`
 - haskell: `.hs`, `.lhs`
+- go: `.go`
 
 The language is chosen with `-language`, not by extension. If `-language` is missing the CLI errors out; an unknown value lists the available language IDs; and if the chosen language doesn't own the input file, the CLI reports that there is no analyzable module for that path.
 
@@ -92,6 +97,7 @@ main.go (CLI + output)
   -> languages/svelte/*        (Svelte parsing, script extraction, template-driven links)
   -> languages/php/*           (PHP parsing + class/member analysis)
   -> languages/haskell/*       (Haskell parsing + module-level analysis)
+  -> languages/golang/*        (Go package-level analysis across all files in a package)
   -> core/islands.go           (connected components + cohesion)
   -> core/seams.go             (edge-cut seams + articulation points)
 ```
@@ -104,6 +110,7 @@ Key packages:
 - `languages/svelte/`: concrete Svelte frontend implementation
 - `languages/php/`: concrete PHP frontend implementation
 - `languages/haskell/`: concrete Haskell frontend implementation
+- `languages/golang/`: concrete Go frontend implementation (package-level)
 
 For a full architecture walkthrough, see [`ONBOARDING.md`](./ONBOARDING.md).
 
@@ -125,10 +132,12 @@ go run . -language typescript -report-out ./my-report.txt <directory>
 
 Behavior:
 
-1. the selected language resolves the directory into its modules (for the current file-per-module languages, one module per matching source file)
+1. the selected language resolves the directory into its modules — one per file (`file`), one per barrel (`barrel`), or one per package/directory (`go`)
 2. runs analysis for each module
 3. writes per-module JSON sections into one report file
 4. prints processed/failed counts when done
+
+For Go specifically, pointing at a single `.go` file still analyzes its whole enclosing package (a Go package is a directory, not a file).
 
 ---
 
