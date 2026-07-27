@@ -27,15 +27,21 @@ type outputMember struct {
 	Col  int    `json:"col"`
 }
 
+// outputCutEdge reports one edge crossing a seam. From is the referrer and To the
+// referent, so the pair carries the dependency direction the frontends found.
+// Bidirectional marks the two declarations as depending on each other, which is
+// what separates a seam that lifts out cleanly from one that needs a shared module
+// extracted first.
 type outputCutEdge struct {
-	FromID   int    `json:"fromId"`
-	FromDecl string `json:"fromDecl"`
-	FromLine int    `json:"fromLine"`
-	FromCol  int    `json:"fromCol"`
-	ToID     int    `json:"toId"`
-	ToDecl   string `json:"toDecl"`
-	ToLine   int    `json:"toLine"`
-	ToCol    int    `json:"toCol"`
+	FromID        int    `json:"fromId"`
+	FromDecl      string `json:"fromDecl"`
+	FromLine      int    `json:"fromLine"`
+	FromCol       int    `json:"fromCol"`
+	ToID          int    `json:"toId"`
+	ToDecl        string `json:"toDecl"`
+	ToLine        int    `json:"toLine"`
+	ToCol         int    `json:"toCol"`
+	Bidirectional bool   `json:"bidirectional"`
 }
 
 type outputSeam struct {
@@ -711,9 +717,16 @@ func joinCutEdges(edges []outputCutEdge) string {
 	}
 	labels := make([]string, 0, len(edges))
 	for _, edge := range edges {
-		labels = append(labels, fmt.Sprintf("%s (#%d) [%d:%d] <-> %s (#%d) [%d:%d]", edge.FromDecl, edge.FromID, edge.FromLine, edge.FromCol, edge.ToDecl, edge.ToID, edge.ToLine, edge.ToCol))
+		labels = append(labels, fmt.Sprintf("%s (#%d) [%d:%d] %s %s (#%d) [%d:%d]", edge.FromDecl, edge.FromID, edge.FromLine, edge.FromCol, cutEdgeArrow(edge), edge.ToDecl, edge.ToID, edge.ToLine, edge.ToCol))
 	}
 	return strings.Join(labels, ", ")
+}
+
+func cutEdgeArrow(edge outputCutEdge) string {
+	if edge.Bidirectional {
+		return "<->"
+	}
+	return "->"
 }
 
 func joinMemberLabels(members []outputMember) string {
@@ -808,23 +821,37 @@ func isCrossEdge(inLeft bool, inRight bool, depInLeft bool, depInRight bool) boo
 	return (inLeft && depInRight) || (inRight && depInLeft)
 }
 
-func (c *cutEdgeCollector) register(idA int, idB int) {
-	a, b := orderedPair(idA, idB)
+// register records that referrer depends on referent. One undirected edge stays
+// one cut edge so cutSize keeps matching the graph cut, but seeing the same pair
+// from both sides means the two declarations are mutually dependent.
+func (c *cutEdgeCollector) register(referrer int, referent int) {
+	a, b := orderedPair(referrer, referent)
 	key := edgeKey{a: a, b: b}
-	if _, exists := c.unique[key]; exists {
+
+	existing, seen := c.unique[key]
+	if !seen {
+		c.unique[key] = c.edge(referrer, referent, false)
 		return
 	}
-	from := c.idToPresentation[a]
-	to := c.idToPresentation[b]
-	c.unique[key] = outputCutEdge{
-		FromID:   a,
-		FromDecl: from.decl,
-		FromLine: from.line,
-		FromCol:  from.col,
-		ToID:     b,
-		ToDecl:   to.decl,
-		ToLine:   to.line,
-		ToCol:    to.col,
+	if existing.Bidirectional || existing.FromID == referrer {
+		return
+	}
+	c.unique[key] = c.edge(a, b, true)
+}
+
+func (c *cutEdgeCollector) edge(fromID int, toID int, bidirectional bool) outputCutEdge {
+	from := c.idToPresentation[fromID]
+	to := c.idToPresentation[toID]
+	return outputCutEdge{
+		FromID:        fromID,
+		FromDecl:      from.decl,
+		FromLine:      from.line,
+		FromCol:       from.col,
+		ToID:          toID,
+		ToDecl:        to.decl,
+		ToLine:        to.line,
+		ToCol:         to.col,
+		Bidirectional: bidirectional,
 	}
 }
 

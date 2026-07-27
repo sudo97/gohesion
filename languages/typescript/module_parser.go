@@ -352,15 +352,35 @@ func (ctx *moduleParseContext) appendNamedDeclaration(node *tree_sitter.Node, de
 }
 
 func (ctx *moduleParseContext) collectIdentifierNames(root *tree_sitter.Node) []string {
-	return ctx.collectNamesByKind(root, func(kind string) bool {
-		return kind == "identifier" || kind == "type_identifier"
-	})
+	return ctx.collectNamesByKind(root, isReferenceIdentifierKind)
 }
 
 func (ctx *moduleParseContext) collectBindingIdentifiers(root *tree_sitter.Node) []string {
-	return ctx.collectNamesByKind(root, func(kind string) bool {
-		return kind == "identifier" || kind == "shorthand_property_identifier_pattern"
+	return ctx.collectUniqueNames(isBindingIdentifierKind, func(visit func(*tree_sitter.Node)) {
+		ctx.walkBindingPattern(root, visit)
 	})
+}
+
+// walkBindingPattern visits the nodes of a binding pattern but does not descend
+// into the value side of a pattern default (`{ value = THRESHOLD }`,
+// `[value = THRESHOLD]`). The default expression is a reference resolved in the
+// enclosing scope, not a name the pattern binds.
+func (ctx *moduleParseContext) walkBindingPattern(root *tree_sitter.Node, visit func(*tree_sitter.Node)) {
+	if root == nil {
+		return
+	}
+
+	visit(root)
+
+	if bound, isDefault := patternDefaultBoundSide(root); isDefault {
+		ctx.walkBindingPattern(bound, visit)
+		return
+	}
+
+	children := root.NamedChildren(ctx.cursor)
+	for i := range children {
+		ctx.walkBindingPattern(&children[i], visit)
+	}
 }
 
 func (ctx *moduleParseContext) collectNamesByKind(root *tree_sitter.Node, includeKind func(string) bool) []string {
@@ -368,10 +388,16 @@ func (ctx *moduleParseContext) collectNamesByKind(root *tree_sitter.Node, includ
 		return nil
 	}
 
+	return ctx.collectUniqueNames(includeKind, func(visit func(*tree_sitter.Node)) {
+		ctx.walkNamedNodes(root, visit)
+	})
+}
+
+func (ctx *moduleParseContext) collectUniqueNames(includeKind func(string) bool, walk func(func(*tree_sitter.Node))) []string {
 	seen := map[string]struct{}{}
 	out := []string{}
 
-	ctx.walkNamedNodes(root, func(n *tree_sitter.Node) {
+	walk(func(n *tree_sitter.Node) {
 		if !includeKind(n.Kind()) {
 			return
 		}
@@ -393,22 +419,52 @@ func (ctx *moduleParseContext) collectNamesByKind(root *tree_sitter.Node, includ
 
 func (ctx *moduleParseContext) collectLocalBindings(root *tree_sitter.Node) map[string]struct{} {
 	locals := map[string]struct{}{}
-	if root == nil {
-		return locals
+	ctx.collectScopedLocalBindings(root, 0, locals)
+	return locals
+}
+
+// collectScopedLocalBindings gathers the names that shadow module-level
+// declarations inside a declaration's scope, tracking how many nested blocks
+// enclose each node relative to the nearest enclosing function. A `const`
+// declared in a nested block only shadows within that block, so counting it as a
+// shadow for the whole declaration drops real references — see the sibling-block
+// and precedes-the-shadow cases in the tests. Full lexical resolution would need a
+// scope chain; block depth covers the common cases without one.
+func (ctx *moduleParseContext) collectScopedLocalBindings(node *tree_sitter.Node, blockDepth int, dst map[string]struct{}) {
+	if node == nil {
+		return
 	}
 
-	ctx.walkNamedNodes(root, func(n *tree_sitter.Node) {
-		switch n.Kind() {
-		case "variable_declarator":
-			ctx.addBindingNames(locals, n.ChildByFieldName("name"))
-		default:
-			if isFunctionLikeNode(n.Kind()) {
-				ctx.addFunctionParameterBindingNames(locals, n)
-			}
-		}
-	})
+	if node.Kind() == "variable_declarator" && blockDepth == 0 {
+		ctx.addBindingNames(dst, node.ChildByFieldName("name"))
+	}
+	if isFunctionLikeNode(node.Kind()) {
+		ctx.addFunctionParameterBindingNames(dst, node)
+	}
 
-	return locals
+	childDepth := childBlockDepth(node, blockDepth)
+	children := node.NamedChildren(ctx.cursor)
+	for i := range children {
+		ctx.collectScopedLocalBindings(&children[i], childDepth, dst)
+	}
+}
+
+// childBlockDepth reports the block depth that a node's children sit at. A
+// function body resets the depth because it starts a fresh statement list; any
+// other block (a bare block, an `if`/`for`/`try` body) nests one level deeper.
+func childBlockDepth(node *tree_sitter.Node, blockDepth int) int {
+	if node.Kind() != "statement_block" {
+		return blockDepth
+	}
+	if isFunctionBodyBlock(node) {
+		return 0
+	}
+	return blockDepth + 1
+}
+
+func isFunctionBodyBlock(block *tree_sitter.Node) bool {
+	parent := block.Parent()
+	return parent != nil && isFunctionLikeNode(parent.Kind())
 }
 
 func (ctx *moduleParseContext) addFunctionParameterBindingNames(dst map[string]struct{}, fn *tree_sitter.Node) {
