@@ -21,6 +21,13 @@ func assertNoDeclPrefix(t *testing.T, entries []core.Entry, prefix string) {
 	}
 }
 
+func assertEntryCount(t *testing.T, entries []core.Entry, expected int) {
+	t.Helper()
+	if len(entries) != expected {
+		t.Fatalf("expected %d nodes, got %d; entries: %#v", expected, len(entries), entries)
+	}
+}
+
 func findEntryByDeclPrefix(t *testing.T, entries []core.Entry, prefix string) core.Entry {
 	t.Helper()
 	matches := make([]core.Entry, 0, 1)
@@ -66,34 +73,6 @@ func isIdentifierChar(ch byte) bool {
 	return ch >= '0' && ch <= '9'
 }
 
-func assertTemplateDependsOnDeclPrefix(t *testing.T, entries []core.Entry, targetPrefix string) {
-	t.Helper()
-	if !hasTemplateDepOnDeclPrefix(t, entries, targetPrefix) {
-		t.Fatalf("expected at least one template node to depend on %q; entries: %#v", targetPrefix, entries)
-	}
-}
-
-func assertTemplateDoesNotDependOnDeclPrefix(t *testing.T, entries []core.Entry, targetPrefix string) {
-	t.Helper()
-	if hasTemplateDepOnDeclPrefix(t, entries, targetPrefix) {
-		t.Fatalf("expected template nodes not to depend on %q; entries: %#v", targetPrefix, entries)
-	}
-}
-
-func hasTemplateDepOnDeclPrefix(t *testing.T, entries []core.Entry, targetPrefix string) bool {
-	t.Helper()
-	target := findEntryByDeclPrefix(t, entries, targetPrefix)
-	for _, entry := range entries {
-		if !strings.HasPrefix(entry.Decl, "template ") {
-			continue
-		}
-		if depIDsContain(entry.Deps, target.Id) {
-			return true
-		}
-	}
-	return false
-}
-
 func depIDsContain(depIDs []int, targetID int) bool {
 	for _, depID := range depIDs {
 		if depID == targetID {
@@ -103,46 +82,52 @@ func depIDsContain(depIDs []int, targetID int) bool {
 	return false
 }
 
-func assertEntryDependsOnDeclPrefix(t *testing.T, entries []core.Entry, fromPrefix string, toPrefix string) {
+// assertEdge checks for an edge in either direction. Cohesion treats the graph
+// as undirected, so which endpoint records the other does not matter.
+func assertEdge(t *testing.T, entries []core.Entry, leftPrefix string, rightPrefix string) {
 	t.Helper()
-	from := findEntryByDeclPrefix(t, entries, fromPrefix)
-	to := findEntryByDeclPrefix(t, entries, toPrefix)
-	if depIDsContain(from.Deps, to.Id) {
-		return
-	}
-	t.Fatalf("expected %q to depend on %q; from entry: %#v", fromPrefix, toPrefix, from)
-}
-
-func assertEntryDoesNotDependOnDeclPrefix(t *testing.T, entries []core.Entry, fromPrefix string, toPrefix string) {
-	t.Helper()
-	from := findEntryByDeclPrefix(t, entries, fromPrefix)
-	to := findEntryByDeclPrefix(t, entries, toPrefix)
-	if depIDsContain(from.Deps, to.Id) {
-		t.Fatalf("expected %q not to depend on %q; from entry: %#v", fromPrefix, toPrefix, from)
+	if !hasEdge(t, entries, leftPrefix, rightPrefix) {
+		t.Fatalf("expected an edge between %q and %q; entries: %#v", leftPrefix, rightPrefix, entries)
 	}
 }
 
-type hookConnectivityExpectation struct {
-	hookDecl      string
-	requiredDecls []string
-	requiredDeps  []string
+func assertNoEdge(t *testing.T, entries []core.Entry, leftPrefix string, rightPrefix string) {
+	t.Helper()
+	if hasEdge(t, entries, leftPrefix, rightPrefix) {
+		t.Fatalf("expected no edge between %q and %q; entries: %#v", leftPrefix, rightPrefix, entries)
+	}
 }
 
-func assertHookConnectivity(t *testing.T, src string, expected hookConnectivityExpectation) {
+func hasEdge(t *testing.T, entries []core.Entry, leftPrefix string, rightPrefix string) bool {
+	t.Helper()
+	left := findEntryByDeclPrefix(t, entries, leftPrefix)
+	right := findEntryByDeclPrefix(t, entries, rightPrefix)
+	return depIDsContain(left.Deps, right.Id) || depIDsContain(right.Deps, left.Id)
+}
+
+func parseFixture(t *testing.T, src string) []core.Entry {
 	t.Helper()
 	entries, err := ParseEntries(src)
 	if err != nil {
 		t.Fatalf("parse failed: %v", err)
 	}
-	for _, decl := range expected.requiredDecls {
-		assertHasDeclPrefix(t, entries, decl)
-	}
-	for _, dep := range expected.requiredDeps {
-		assertEntryDependsOnDeclPrefix(t, entries, expected.hookDecl, dep)
-	}
+	return entries
+}
+
+func assertIslandCount(t *testing.T, entries []core.Entry, expected int) core.Islands {
+	t.Helper()
 	islands := core.GroupIslands(entries)
-	if len(islands) != 1 {
-		t.Fatalf("expected 1 island when %s callback uses module symbols, got %d", expected.hookDecl, len(islands))
+	if len(islands) != expected {
+		t.Fatalf("expected %d islands, got %d; entries: %#v", expected, len(islands), entries)
+	}
+	return islands
+}
+
+func assertCohesion(t *testing.T, entries []core.Entry, expected float64) {
+	t.Helper()
+	got := core.GroupIslands(entries).Cohesion()
+	if got != expected {
+		t.Fatalf("expected cohesion %v, got %v; entries: %#v", expected, got, entries)
 	}
 }
 

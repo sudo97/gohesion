@@ -57,16 +57,60 @@ func (b *scriptEntryBuilder) addBlock(block scriptBlock) error {
 	adjusted, idMap := b.reassignEntries(parsed, block.lineOffset)
 	remapAdjustedDeps(adjusted, parsed, idMap)
 
-	blockNameToID := buildBlockNameToID(adjusted)
-	hookEntries, err := extractOnMountHookEntries(block.source, block.lineOffset, blockNameToID, b.nextID)
-	if err != nil {
-		return fmt.Errorf("error extracting script hooks: %w", err)
-	}
-	b.nextID += len(hookEntries)
-
-	allAdjusted := append(adjusted, hookEntries...)
-	b.appendEntries(allAdjusted, !block.isModuleCtx)
+	b.appendEntries(dropNonRuntimeEntries(adjusted), !block.isModuleCtx)
 	return nil
+}
+
+// nonRuntimeDeclPrefixes are the declarations a component's cohesion graph
+// leaves out.
+//
+// An import is not something the component owns, and a component that pulls in
+// child components would otherwise carry one isolated node per import. Dropping
+// imports loses no connection: a statement such as `api.login(email, password)`
+// is a clique, so `email` and `password` are joined directly rather than through
+// `api`.
+//
+// A type says nothing about runtime coupling, and a shared annotation is a hub
+// that fakes cohesion. `let { search, clockNow }: Props = $props()` would join
+// two unrelated props through `Props`, which is the very edge that destructuring
+// props is defined not to create.
+var nonRuntimeDeclPrefixes = []string{"import ", "type ", "interface ", "enum "}
+
+func dropNonRuntimeEntries(entries []core.Entry) []core.Entry {
+	dropped := map[int]struct{}{}
+	kept := make([]core.Entry, 0, len(entries))
+	for _, entry := range entries {
+		if hasAnyDeclPrefix(entry.Decl, nonRuntimeDeclPrefixes) {
+			dropped[entry.Id] = struct{}{}
+			continue
+		}
+		kept = append(kept, entry)
+	}
+
+	if len(dropped) == 0 {
+		return kept
+	}
+
+	for i := range kept {
+		deps := make([]int, 0, len(kept[i].Deps))
+		for _, dep := range kept[i].Deps {
+			if _, isDropped := dropped[dep]; isDropped {
+				continue
+			}
+			deps = append(deps, dep)
+		}
+		kept[i].Deps = deps
+	}
+	return kept
+}
+
+func hasAnyDeclPrefix(decl string, prefixes []string) bool {
+	for _, prefix := range prefixes {
+		if strings.HasPrefix(decl, prefix) {
+			return true
+		}
+	}
+	return false
 }
 
 func parseScriptEntries(block scriptBlock) ([]core.Entry, error) {
@@ -115,14 +159,6 @@ func remappedDeps(original []int, idMap map[int]int) []int {
 		deps = append(deps, mapped)
 	}
 	return deps
-}
-
-func buildBlockNameToID(entries []core.Entry) map[string]int {
-	nameToID := map[string]int{}
-	for _, entry := range entries {
-		appendFirstNameID(nameToID, declarationName(entry.Decl), entry.Id)
-	}
-	return nameToID
 }
 
 func (b *scriptEntryBuilder) appendEntries(entries []core.Entry, trackAsInstance bool) {

@@ -61,6 +61,7 @@ func ParseEntries(src string) ([]core.Entry, error) {
 	ctx := newModuleParseContext(root, code)
 	ctx.extractModuleDeclarations(root)
 	ctx.resolveDeclarationDeps()
+	ctx.applyStatementCliques(root)
 	return ctx.declarationsToEntries(), nil
 }
 
@@ -70,7 +71,7 @@ func (ctx *moduleParseContext) resolveDeclarationDeps() {
 		deps := map[int]struct{}{}
 		localBindings := ctx.collectLocalBindings(ctx.decls[i].scope)
 
-		for _, identifier := range ctx.collectIdentifierNames(ctx.decls[i].scope) {
+		for _, identifier := range ctx.collectReferenceNames(ctx.decls[i].scope) {
 			if _, isLocal := localBindings[identifier]; isLocal {
 				continue
 			}
@@ -355,6 +356,41 @@ func (ctx *moduleParseContext) collectIdentifierNames(root *tree_sitter.Node) []
 	return ctx.collectNamesByKind(root, isReferenceIdentifierKind)
 }
 
+// collectReferenceNames lists the identifiers a declaration's scope refers to,
+// leaving out the positions where its own binding pattern names the
+// declarations. `let { min = 0, max = min + 10 }` mentions `min` twice: once as
+// a name it binds and once as a reference inside a default value, and only the
+// second is a dependency.
+func (ctx *moduleParseContext) collectReferenceNames(scope *tree_sitter.Node) []string {
+	if scope == nil {
+		return nil
+	}
+
+	skip := ctx.bindingNamePositions(scope)
+	return ctx.collectUniqueNames(isReferenceIdentifierKind, func(visit func(*tree_sitter.Node)) {
+		ctx.walkNamedNodes(scope, func(n *tree_sitter.Node) {
+			if _, skipped := skip[n.StartByte()]; skipped {
+				return
+			}
+			visit(n)
+		})
+	})
+}
+
+func (ctx *moduleParseContext) bindingNamePositions(scope *tree_sitter.Node) map[uint]struct{} {
+	positions := map[uint]struct{}{}
+	if scope.Kind() != "variable_declarator" {
+		return positions
+	}
+
+	ctx.walkBindingPattern(scope.ChildByFieldName("name"), func(n *tree_sitter.Node) {
+		if isBindingIdentifierKind(n.Kind()) {
+			positions[n.StartByte()] = struct{}{}
+		}
+	})
+	return positions
+}
+
 func (ctx *moduleParseContext) collectBindingIdentifiers(root *tree_sitter.Node) []string {
 	return ctx.collectUniqueNames(isBindingIdentifierKind, func(visit func(*tree_sitter.Node)) {
 		ctx.walkBindingPattern(root, visit)
@@ -420,6 +456,16 @@ func (ctx *moduleParseContext) collectUniqueNames(includeKind func(string) bool,
 func (ctx *moduleParseContext) collectLocalBindings(root *tree_sitter.Node) map[string]struct{} {
 	locals := map[string]struct{}{}
 	ctx.collectScopedLocalBindings(root, 0, locals)
+
+	// A declarator's own pattern names must not shadow inside its own
+	// initialiser, otherwise a default value that refers to a sibling binding
+	// resolves to nothing. Those name positions are excluded as references in
+	// collectReferenceNames instead.
+	if root != nil && root.Kind() == "variable_declarator" {
+		for _, name := range ctx.collectBindingIdentifiers(root.ChildByFieldName("name")) {
+			delete(locals, name)
+		}
+	}
 	return locals
 }
 
