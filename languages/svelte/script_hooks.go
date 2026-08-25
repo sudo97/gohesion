@@ -244,37 +244,71 @@ func callbackDeps(callback *tree_sitter.Node, code []byte, nameToID map[string]i
 
 func collectIdentifierNames(root *tree_sitter.Node, code []byte) []string {
 	return collectUniqueNames(root, func(node *tree_sitter.Node) (string, bool) {
-		if node == nil || node.Kind() != "identifier" {
+		// Object-literal shorthand (`send({ alpha })`) is spelled
+		// `shorthand_property_identifier`, a kind distinct from `identifier`, and
+		// is a genuine reference to `alpha`.
+		if node == nil || !isReferenceIdentifierKind(node.Kind()) {
 			return "", false
 		}
 		return strings.TrimSpace(node.Utf8Text(code)), true
 	})
 }
 
+func isReferenceIdentifierKind(kind string) bool {
+	return kind == "identifier" || kind == "shorthand_property_identifier"
+}
+
 func collectLocalBindings(root *tree_sitter.Node, code []byte) map[string]struct{} {
 	locals := map[string]struct{}{}
-	if root == nil {
-		return locals
+	collectScopedLocalBindings(root, 0, locals, code)
+	return locals
+}
+
+// collectScopedLocalBindings gathers the names that shadow module-level
+// declarations inside a callback, tracking how many nested blocks enclose each node
+// relative to the nearest enclosing function. A `const` declared in a nested block
+// only shadows within that block, so counting it as a shadow for the whole callback
+// drops real references.
+func collectScopedLocalBindings(node *tree_sitter.Node, blockDepth int, dst map[string]struct{}, code []byte) {
+	if node == nil {
+		return
 	}
 
-	walkNamedNodes(root, func(node *tree_sitter.Node) {
-		if node == nil {
-			return
-		}
+	if blockDepth == 0 {
 		switch node.Kind() {
-		case "variable_declarator":
-			addBindingNames(locals, node.ChildByFieldName("name"), code)
-		case "function_declaration":
-			addBindingNames(locals, node.ChildByFieldName("name"), code)
-		case "catch_clause":
-			addBindingNames(locals, node.ChildByFieldName("parameter"), code)
+		case "variable_declarator", "function_declaration":
+			addBindingNames(dst, node.ChildByFieldName("name"), code)
 		}
-		if isFunctionLikeNode(node.Kind()) {
-			addFunctionParameterBindings(locals, node, code)
-		}
-	})
+	}
+	if node.Kind() == "catch_clause" {
+		addBindingNames(dst, node.ChildByFieldName("parameter"), code)
+	}
+	if isFunctionLikeNode(node.Kind()) {
+		addFunctionParameterBindings(dst, node, code)
+	}
 
-	return locals
+	childDepth := childBlockDepth(node, blockDepth)
+	for i := uint(0); i < node.NamedChildCount(); i++ {
+		collectScopedLocalBindings(node.NamedChild(i), childDepth, dst, code)
+	}
+}
+
+// childBlockDepth reports the block depth that a node's children sit at. A
+// function body resets the depth because it starts a fresh statement list; any
+// other block (a bare block, an `if`/`for`/`try` body) nests one level deeper.
+func childBlockDepth(node *tree_sitter.Node, blockDepth int) int {
+	if node.Kind() != "statement_block" {
+		return blockDepth
+	}
+	if isFunctionBodyBlock(node) {
+		return 0
+	}
+	return blockDepth + 1
+}
+
+func isFunctionBodyBlock(block *tree_sitter.Node) bool {
+	parent := block.Parent()
+	return parent != nil && isFunctionLikeNode(parent.Kind())
 }
 
 func isFunctionLikeNode(kind string) bool {
@@ -319,15 +353,64 @@ func addBindingNames(dst map[string]struct{}, root *tree_sitter.Node, code []byt
 }
 
 func collectBindingIdentifiers(root *tree_sitter.Node, code []byte) []string {
-	return collectUniqueNames(root, func(node *tree_sitter.Node) (string, bool) {
-		if node == nil {
-			return "", false
+	seen := map[string]struct{}{}
+	out := make([]string, 0)
+
+	walkBindingPattern(root, func(node *tree_sitter.Node) {
+		if !isBindingIdentifierKind(node.Kind()) {
+			return
 		}
-		if node.Kind() != "identifier" && node.Kind() != "shorthand_property_identifier_pattern" {
-			return "", false
+		name := strings.TrimSpace(node.Utf8Text(code))
+		if name == "" {
+			return
 		}
-		return strings.TrimSpace(node.Utf8Text(code)), true
+		if _, exists := seen[name]; exists {
+			return
+		}
+		seen[name] = struct{}{}
+		out = append(out, name)
 	})
+
+	return out
+}
+
+func isBindingIdentifierKind(kind string) bool {
+	return kind == "identifier" || kind == "shorthand_property_identifier_pattern"
+}
+
+// walkBindingPattern visits the nodes of a binding pattern but does not descend
+// into the value side of a pattern default (`{ value = THRESHOLD }`,
+// `[value = THRESHOLD]`). The default expression is a reference resolved in the
+// enclosing scope, not a name the pattern binds.
+func walkBindingPattern(root *tree_sitter.Node, visit func(*tree_sitter.Node)) {
+	if root == nil {
+		return
+	}
+
+	visit(root)
+
+	if bound, isDefault := patternDefaultBoundSide(root); isDefault {
+		walkBindingPattern(bound, visit)
+		return
+	}
+
+	for i := uint(0); i < root.NamedChildCount(); i++ {
+		walkBindingPattern(root.NamedChild(i), visit)
+	}
+}
+
+// patternDefaultBoundSide returns the side of a pattern default that actually
+// binds names, and whether the node is a pattern default at all.
+func patternDefaultBoundSide(node *tree_sitter.Node) (*tree_sitter.Node, bool) {
+	switch node.Kind() {
+	case "object_assignment_pattern", "assignment_pattern":
+		if left := node.ChildByFieldName("left"); left != nil {
+			return left, true
+		}
+		return node.NamedChild(0), true
+	default:
+		return nil, false
+	}
 }
 
 func collectUniqueNames(root *tree_sitter.Node, extract func(*tree_sitter.Node) (string, bool)) []string {

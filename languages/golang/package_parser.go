@@ -313,28 +313,82 @@ func collectReferenceNames(node *tree_sitter.Node, code []byte) []string {
 // (parameters, receivers, results, type params, and locals from `:=`, `var`,
 // `const`, and `range`), so references to them are not mistaken for edges to
 // package-level declarations of the same name.
+// Bindings are only counted as shadowing when they sit at scope depth 0 — the
+// statement list of the declaration's own function. A `:=` inside an `if`, a
+// `for`, or a bare block is scoped to that statement, so counting it as a shadow
+// for the whole declaration drops real references to a package-level name of the
+// same spelling.
 func collectLocalBindings(node *tree_sitter.Node, code []byte) map[string]bool {
 	locals := map[string]bool{}
-	var walk func(n *tree_sitter.Node)
-	walk = func(n *tree_sitter.Node) {
-		addLocalBindings(n, code, locals)
+	var walk func(n *tree_sitter.Node, depth int)
+	walk = func(n *tree_sitter.Node, depth int) {
+		addLocalBindings(n, depth, code, locals)
+		childDepth := childScopeDepth(n, depth)
 		for i := uint(0); i < n.NamedChildCount(); i++ {
-			walk(n.NamedChild(i))
+			walk(n.NamedChild(i), childDepth)
 		}
 	}
-	walk(node)
+	walk(node, 0)
 	return locals
 }
 
-func addLocalBindings(node *tree_sitter.Node, code []byte, into map[string]bool) {
+// childScopeDepth reports the scope depth a node's children sit at, measured from
+// the nearest enclosing function. A function body resets the depth because it
+// starts a fresh statement list; every other scope-introducing statement nests one
+// level deeper.
+func childScopeDepth(node *tree_sitter.Node, depth int) int {
+	if isFunctionBodyBlock(node) {
+		return 0
+	}
+	if introducesScope(node.Kind()) {
+		return depth + 1
+	}
+	return depth
+}
+
+func isFunctionBodyBlock(node *tree_sitter.Node) bool {
+	if node.Kind() != "block" {
+		return false
+	}
+	parent := node.Parent()
+	return parent != nil && isFunctionLikeKind(parent.Kind())
+}
+
+func isFunctionLikeKind(kind string) bool {
+	switch kind {
+	case "function_declaration", "method_declaration", "func_literal":
+		return true
+	default:
+		return false
+	}
+}
+
+func introducesScope(kind string) bool {
+	switch kind {
+	case "block", "if_statement", "for_statement", "expression_switch_statement", "type_switch_statement", "select_statement":
+		return true
+	default:
+		return false
+	}
+}
+
+func addLocalBindings(node *tree_sitter.Node, depth int, code []byte, into map[string]bool) {
 	switch node.Kind() {
 	case "parameter_list", "type_parameter_list":
+		// Parameters shadow throughout their function wherever that function
+		// appears, so they are not depth-gated.
 		collectIdentifiers(node, code, into)
 	case "short_var_declaration", "range_clause":
+		if depth > 0 {
+			return
+		}
 		if left := node.ChildByFieldName("left"); left != nil {
 			collectIdentifiers(left, code, into)
 		}
 	case "var_spec", "const_spec":
+		if depth > 0 {
+			return
+		}
 		collectDirectIdentifiers(node, code, into)
 	}
 }

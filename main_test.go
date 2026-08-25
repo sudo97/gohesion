@@ -166,7 +166,7 @@ func TestDefaultFrontendRegistry_RegistersHaskellAndLiterateHaskell(t *testing.T
 	}
 }
 
-func TestJoinCutEdges_IncludesLineAndCol(t *testing.T) {
+func TestJoinCutEdges_OneWayEdgeRendersDirectedArrow(t *testing.T) {
 	edges := []outputCutEdge{{
 		FromID:   1,
 		FromDecl: "alpha",
@@ -176,6 +176,26 @@ func TestJoinCutEdges_IncludesLineAndCol(t *testing.T) {
 		ToDecl:   "beta",
 		ToLine:   19,
 		ToCol:    7,
+	}}
+
+	got := joinCutEdges(edges)
+	expected := "alpha (#1) [11:4] -> beta (#2) [19:7]"
+	if got != expected {
+		t.Fatalf("unexpected cut edge label\nwant: %s\ngot:  %s", expected, got)
+	}
+}
+
+func TestJoinCutEdges_BidirectionalEdgeRendersBothWaysArrow(t *testing.T) {
+	edges := []outputCutEdge{{
+		FromID:        1,
+		FromDecl:      "alpha",
+		FromLine:      11,
+		FromCol:       4,
+		ToID:          2,
+		ToDecl:        "beta",
+		ToLine:        19,
+		ToCol:         7,
+		Bidirectional: true,
 	}}
 
 	got := joinCutEdges(edges)
@@ -201,6 +221,68 @@ func TestSeamCutEdges_ExposeEndpointLineAndCol(t *testing.T) {
 	edge := edges[0]
 	if edge.FromLine != 3 || edge.FromCol != 2 || edge.ToLine != 9 || edge.ToCol != 5 {
 		t.Fatalf("unexpected edge positions: %#v", edge)
+	}
+}
+
+// Bug 4 — `from`/`to` used to be the ascending declaration id, which reads as
+// "depends on" but was really source order. The referrer must be `from`.
+func TestSeamCutEdges_FromIsTheReferrerNotTheLowerID(t *testing.T) {
+	entries := []core.Entry{
+		{Id: 1, Decl: "function applyDateRangeFilter", Line: 67, Col: 1},
+		{Id: 2, Decl: "function applySearchFilters", Line: 355, Col: 1, Deps: []int{1}},
+	}
+	left := []outputMember{{ID: 1, Decl: "function applyDateRangeFilter", Line: 67, Col: 1}}
+	right := []outputMember{{ID: 2, Decl: "function applySearchFilters", Line: 355, Col: 1}}
+
+	edges := seamCutEdges(entries, left, right)
+	if len(edges) != 1 {
+		t.Fatalf("expected 1 seam cut edge, got %d (%#v)", len(edges), edges)
+	}
+
+	edge := edges[0]
+	if edge.FromID != 2 || edge.ToID != 1 {
+		t.Fatalf("expected the referrer (#2) as from and the referent (#1) as to, got %#v", edge)
+	}
+	if edge.FromLine != 355 || edge.ToLine != 67 {
+		t.Fatalf("edge endpoints must follow the dependency direction, got %#v", edge)
+	}
+	if edge.Bidirectional {
+		t.Fatalf("expected a one-way edge to not be marked bidirectional: %#v", edge)
+	}
+}
+
+func TestSeamCutEdges_MutualDependencyIsMarkedBidirectional(t *testing.T) {
+	entries := []core.Entry{
+		{Id: 1, Decl: "type SearchQuery", Line: 20, Col: 1, Deps: []int{2}},
+		{Id: 2, Decl: "function applyDateRangeFilter", Line: 67, Col: 1, Deps: []int{1}},
+	}
+	left := []outputMember{{ID: 1, Decl: "type SearchQuery", Line: 20, Col: 1}}
+	right := []outputMember{{ID: 2, Decl: "function applyDateRangeFilter", Line: 67, Col: 1}}
+
+	edges := seamCutEdges(entries, left, right)
+	if len(edges) != 1 {
+		t.Fatalf("expected a mutual dependency to stay a single cut edge, got %d (%#v)", len(edges), edges)
+	}
+	if !edges[0].Bidirectional {
+		t.Fatalf("expected a mutual dependency to be marked bidirectional: %#v", edges[0])
+	}
+}
+
+// A repeated dependency on the same target must not be mistaken for a cycle.
+func TestSeamCutEdges_DuplicateDepsAreNotBidirectional(t *testing.T) {
+	entries := []core.Entry{
+		{Id: 1, Decl: "const base", Line: 1, Col: 1},
+		{Id: 2, Decl: "const derived", Line: 5, Col: 1, Deps: []int{1, 1}},
+	}
+	left := []outputMember{{ID: 1, Decl: "const base", Line: 1, Col: 1}}
+	right := []outputMember{{ID: 2, Decl: "const derived", Line: 5, Col: 1}}
+
+	edges := seamCutEdges(entries, left, right)
+	if len(edges) != 1 {
+		t.Fatalf("expected 1 seam cut edge, got %d (%#v)", len(edges), edges)
+	}
+	if edges[0].Bidirectional {
+		t.Fatalf("duplicate deps on one target are not a cycle: %#v", edges[0])
 	}
 }
 
