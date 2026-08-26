@@ -315,6 +315,69 @@ func TestParseEntries_D8_NestedChildrenOfSameComponent_AreNotConnected(t *testin
 	assertIslandCount(t, entries, 2)
 }
 
+// A component's children are its `children` snippet prop, so its props reach
+// what the children render, at any depth and through blocks.
+func TestParseEntries_ComponentProps_ReachWhatTheChildrenRender(t *testing.T) {
+	entries := parseFixture(t, `
+	<script>
+	  let editable = $state(false);
+	  let dialogOpen = $state(false);
+	  let order = $state({});
+	</script>
+
+	<Card {editable} onEdit={() => (dialogOpen = true)}>
+	  {#if order.note}
+	    <div>{order.note}</div>
+	  {/if}
+	</Card>
+	`)
+
+	assertEdge(t, entries, "let editable", "let dialogOpen")
+	assertEdge(t, entries, "let order", "let editable")
+	assertEdge(t, entries, "let order", "let dialogOpen")
+	assertIslandCount(t, entries, 1)
+}
+
+// The props reach the children as a star, not a clique, so D8 still holds: two
+// nodes inside the children are no more related to each other than before.
+func TestParseEntries_ComponentChildren_DoNotCliqueWithEachOther(t *testing.T) {
+	entries := parseFixture(t, `
+	<script>
+	  let theme = $state('dark');
+	  let title = $state('');
+	  let body = $state('');
+	</script>
+
+	<Card class={theme}>
+	  <h1>{title}</h1>
+	  <p>{body}</p>
+	</Card>
+	`)
+
+	assertEdge(t, entries, "let theme", "let title")
+	assertEdge(t, entries, "let theme", "let body")
+	assertNoEdge(t, entries, "let title", "let body")
+	assertIslandCount(t, entries, 1)
+}
+
+// A DOM element's children are markup, not a prop, so it keeps reaching its
+// direct children only.
+func TestParseEntries_DomElementProps_DoNotReachNestedChildren(t *testing.T) {
+	entries := parseFixture(t, `
+	<script>
+	  let theme = $state('dark');
+	  let title = $state('');
+	</script>
+
+	<div class={theme}>
+	  <h1>{title}</h1>
+	</div>
+	`)
+
+	assertNoEdge(t, entries, "let theme", "let title")
+	assertIslandCount(t, entries, 2)
+}
+
 // D8 variant: a component that only nests imported components has no nodes at
 // all, so there is nothing to be cohesive or incohesive about.
 func TestParseEntries_D8_DeeplyNestedComponents_HaveNoNodes(t *testing.T) {

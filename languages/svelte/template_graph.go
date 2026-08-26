@@ -243,6 +243,16 @@ func (g *templateGraph) visitElement(node *tree_sitter.Node, scope templateScope
 	g.addClique(deps)
 	g.addStar(centers, deps)
 
+	// A component's children are its `children` snippet prop, so its props reach
+	// everything the children render, at any depth. The props become star centres
+	// rather than joining the children into a clique: `<Card class={theme}>` ties
+	// `theme` to what the card wraps, but two nodes inside the children are no
+	// more related to each other than before (D8).
+	childCenters := centers
+	if isComponentTag(nodeText(namedChildByKind(startTag, "tag_name"), g.code)) {
+		childCenters = unionInts(centers, deps)
+	}
+
 	current := scope
 	for i := uint(0); i < node.NamedChildCount(); i++ {
 		child := node.NamedChild(i)
@@ -258,7 +268,7 @@ func (g *templateGraph) visitElement(node *tree_sitter.Node, scope templateScope
 		}
 		// A direct-child snippet was folded in as a prop above, but unlike an
 		// expression it still has a body to walk.
-		current = g.visit(child, current, centers)
+		current = g.visit(child, current, childCenters)
 	}
 }
 
@@ -309,6 +319,21 @@ func (g *templateGraph) elementSiteDeps(tag *tree_sitter.Node, element *tree_sit
 	}
 
 	return sortedDepIDs(depSet)
+}
+
+// isComponentTag reports whether a tag renders a component rather than a DOM
+// element. Svelte treats a capitalised or dotted name as a component; a DOM
+// element's children are markup, not a prop.
+func isComponentTag(tagName string) bool {
+	tagName = strings.TrimSpace(tagName)
+	if tagName == "" {
+		return false
+	}
+	if strings.Contains(tagName, ".") {
+		return true
+	}
+	first := tagName[0]
+	return first >= 'A' && first <= 'Z'
 }
 
 func (g *templateGraph) snippetNodeID(snippet *tree_sitter.Node) int {
