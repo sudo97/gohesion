@@ -231,27 +231,24 @@ func (g *templateGraph) visitExpressionSite(node *tree_sitter.Node, scope templa
 	g.addStar(centers, deps)
 }
 
-// visitElement connects an element's own props to the expressions in its direct
-// children, then walks the children.
+// visitElement connects an element's own props to each other, then to everything
+// its children render.
 //
-// Nesting deeper than one level is deliberately not connected: two nodes that
-// only share an ancestor element are not related. Control-flow blocks are the
-// exception and reach their whole subtree.
+// An element's props reach its whole subtree, at any depth. For a component this
+// is literal — the children are its `children` snippet prop — and a DOM element
+// gets the same treatment, because from the author's side a `<div>` is just a
+// primitive component and the graph should not diverge on capitalisation.
+//
+// The props become star centres rather than joining the children into a clique,
+// so `<Card class={theme}>` ties `theme` to what the card wraps while two nodes
+// inside the children stay as unrelated as before (D8).
 func (g *templateGraph) visitElement(node *tree_sitter.Node, scope templateScope, centers []int) {
 	startTag := namedChildByKind(node, "start_tag")
 	deps := g.elementSiteDeps(startTag, node, scope)
 	g.addClique(deps)
 	g.addStar(centers, deps)
 
-	// A component's children are its `children` snippet prop, so its props reach
-	// everything the children render, at any depth. The props become star centres
-	// rather than joining the children into a clique: `<Card class={theme}>` ties
-	// `theme` to what the card wraps, but two nodes inside the children are no
-	// more related to each other than before (D8).
-	childCenters := centers
-	if isComponentTag(nodeText(namedChildByKind(startTag, "tag_name"), g.code)) {
-		childCenters = unionInts(centers, deps)
-	}
+	childCenters := unionInts(centers, deps)
 
 	current := scope
 	for i := uint(0); i < node.NamedChildCount(); i++ {
@@ -319,21 +316,6 @@ func (g *templateGraph) elementSiteDeps(tag *tree_sitter.Node, element *tree_sit
 	}
 
 	return sortedDepIDs(depSet)
-}
-
-// isComponentTag reports whether a tag renders a component rather than a DOM
-// element. Svelte treats a capitalised or dotted name as a component; a DOM
-// element's children are markup, not a prop.
-func isComponentTag(tagName string) bool {
-	tagName = strings.TrimSpace(tagName)
-	if tagName == "" {
-		return false
-	}
-	if strings.Contains(tagName, ".") {
-		return true
-	}
-	first := tagName[0]
-	return first >= 'A' && first <= 'Z'
 }
 
 func (g *templateGraph) snippetNodeID(snippet *tree_sitter.Node) int {

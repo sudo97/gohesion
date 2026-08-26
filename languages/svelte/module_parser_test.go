@@ -1,6 +1,9 @@
 package svelte
 
-import "testing"
+import (
+	"strings"
+	"testing"
+)
 
 // The example ids in these test names refer to svelte-cohesion-v3.md, where each
 // case carries the reviewed verdict the test encodes.
@@ -360,9 +363,10 @@ func TestParseEntries_ComponentChildren_DoNotCliqueWithEachOther(t *testing.T) {
 	assertIslandCount(t, entries, 1)
 }
 
-// A DOM element's children are markup, not a prop, so it keeps reaching its
-// direct children only.
-func TestParseEntries_DomElementProps_DoNotReachNestedChildren(t *testing.T) {
+// A DOM element is a primitive component from the author's side, so its props
+// reach its subtree the same way a component's do. The graph must not diverge on
+// capitalisation.
+func TestParseEntries_DomElementProps_ReachNestedChildren(t *testing.T) {
 	entries := parseFixture(t, `
 	<script>
 	  let theme = $state('dark');
@@ -374,8 +378,58 @@ func TestParseEntries_DomElementProps_DoNotReachNestedChildren(t *testing.T) {
 	</div>
 	`)
 
-	assertNoEdge(t, entries, "let theme", "let title")
-	assertIslandCount(t, entries, 2)
+	assertEdge(t, entries, "let theme", "let title")
+	assertIslandCount(t, entries, 1)
+}
+
+// The same markup with the wrapper spelled as a component gives the same answer.
+func TestParseEntries_ComponentAndDomWrappers_AgreeWithEachOther(t *testing.T) {
+	markup := `
+	<script>
+	  let theme = $state('dark');
+	  let title = $state('');
+	</script>
+
+	<WRAPPER class={theme}>
+	  <h1>{title}</h1>
+	</WRAPPER>
+	`
+
+	for _, tag := range []string{"div", "Shell"} {
+		src := strings.ReplaceAll(markup, "WRAPPER", tag)
+		entries := parseFixture(t, src)
+		assertEdge(t, entries, "let theme", "let title")
+		assertIslandCount(t, entries, 1)
+	}
+}
+
+// A cosmetic wrapper element must not change the grouping: an element's props
+// reach any depth, so nesting a rendered slot one level deeper is inert.
+func TestParseEntries_CosmeticWrapperElement_DoesNotChangeGrouping(t *testing.T) {
+	bare := `
+	<script>
+	  let { tone, children } = $props();
+	</script>
+
+	<div class={tone}>
+	  {@render children()}
+	</div>
+	`
+	wrapped := `
+	<script>
+	  let { tone, children } = $props();
+	</script>
+
+	<div class={tone}>
+	  <div class="body">{@render children()}</div>
+	</div>
+	`
+
+	for _, src := range []string{bare, wrapped} {
+		entries := parseFixture(t, src)
+		assertEdge(t, entries, "let tone", "let children")
+		assertIslandCount(t, entries, 1)
+	}
 }
 
 // D8 variant: a component that only nests imported components has no nodes at
