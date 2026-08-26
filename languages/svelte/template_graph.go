@@ -256,6 +256,8 @@ func (g *templateGraph) visitElement(node *tree_sitter.Node, scope templateScope
 			// Already folded into the element's own hyperedge above.
 			continue
 		}
+		// A direct-child snippet was folded in as a prop above, but unlike an
+		// expression it still has a body to walk.
 		current = g.visit(child, current, centers)
 	}
 }
@@ -295,11 +297,27 @@ func (g *templateGraph) elementSiteDeps(tag *tree_sitter.Node, element *tree_sit
 				for _, dep := range g.rawTextDeps(child, scope) {
 					depSet[dep] = struct{}{}
 				}
+			case "snippet_statement":
+				// A named snippet declared inside a component is passed to it as
+				// a prop of that name, so it belongs to the element's hyperedge
+				// alongside the props spelled in the tag.
+				if id := g.snippetNodeID(child); id > 0 {
+					depSet[id] = struct{}{}
+				}
 			}
 		}
 	}
 
 	return sortedDepIDs(depSet)
+}
+
+func (g *templateGraph) snippetNodeID(snippet *tree_sitter.Node) int {
+	start := namedChildByKind(snippet, "snippet_start")
+	name := nodeText(namedChildByKind(start, "snippet_name"), g.code)
+	if name == "" {
+		return 0
+	}
+	return g.nameToID[name]
 }
 
 func (g *templateGraph) attributeDeps(attribute *tree_sitter.Node, scope templateScope) []int {
@@ -471,8 +489,7 @@ func (g *templateGraph) visitKeyStatement(node *tree_sitter.Node, scope template
 // way a function declaration owns the references in its body.
 func (g *templateGraph) visitSnippetStatement(node *tree_sitter.Node, scope templateScope, centers []int) {
 	start := namedChildByKind(node, "snippet_start")
-	name := nodeText(namedChildByKind(start, "snippet_name"), g.code)
-	snippetID := g.nameToID[name]
+	snippetID := g.snippetNodeID(node)
 
 	innerCenters := centers
 	if snippetID > 0 {

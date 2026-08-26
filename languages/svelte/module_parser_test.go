@@ -391,6 +391,69 @@ func TestParseEntries_D11_NamedSnippet_IsANodeConnectingBodyAndRenderSite(t *tes
 	assertIslandCount(t, entries, 1)
 }
 
+// D12: a named snippet declared inside a component is passed to it as a prop, so
+// it joins that element's hyperedge alongside the props spelled in the tag.
+func TestParseEntries_D12_SnippetInsideComponent_IsAPropOfThatComponent(t *testing.T) {
+	entries := parseFixture(t, `
+	<script>
+	  let selected = $state(null);
+	  let columns = $state([]);
+	</script>
+
+	<Table {columns}>
+	  {#snippet cell(row)}
+	    <b>{row.id === selected}</b>
+	  {/snippet}
+	</Table>
+	`)
+
+	assertEdge(t, entries, "snippet cell", "let selected")
+	assertEdge(t, entries, "snippet cell", "let columns")
+	assertIslandCount(t, entries, 1)
+}
+
+// D12 variant: the snippet is the connection between two props that are never
+// mentioned together anywhere else.
+func TestParseEntries_D12_SnippetProp_ConnectsPropsMentionedNowhereTogether(t *testing.T) {
+	entries := parseFixture(t, `
+	<script>
+	  let { title, klass } = $props();
+	</script>
+
+	<Component {klass}>
+	  {#snippet componentTitle()}
+	    {title}
+	  {/snippet}
+	</Component>
+	`)
+
+	assertEntryCount(t, entries, 3)
+	assertEdge(t, entries, "snippet componentTitle", "let title")
+	assertEdge(t, entries, "snippet componentTitle", "let klass")
+	assertIslandCount(t, entries, 1)
+}
+
+// A snippet at the top of the template is not a prop of anything, so it joins
+// nothing on its own.
+func TestParseEntries_TopLevelSnippet_IsNotAPropOfAnything(t *testing.T) {
+	entries := parseFixture(t, `
+	<script>
+	  let title = $state('');
+	  let other = $state('');
+	</script>
+
+	{#snippet heading()}
+	  {title}
+	{/snippet}
+
+	<p>{other}</p>
+	`)
+
+	assertEdge(t, entries, "snippet heading", "let title")
+	assertNoEdge(t, entries, "snippet heading", "let other")
+	assertIslandCount(t, entries, 2)
+}
+
 // E1: a condition connects to what its branch renders.
 func TestParseEntries_E1_IfCondition_ConnectsToBranchBody(t *testing.T) {
 	entries := parseFixture(t, `
