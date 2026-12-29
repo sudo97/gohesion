@@ -13,11 +13,18 @@ type scriptEntryBuilder struct {
 	entries          []core.Entry
 	allNameToID      map[string]int
 	instanceNameToID map[string]int
+	moduleNames      map[string]struct{}
 	nextID           int
 }
 
 func buildEntriesFromScriptBlocks(blocks []scriptBlock) (entryBuildResult, error) {
 	builder := newScriptEntryBuilder()
+	moduleNames, err := moduleScriptNames(blocks)
+	if err != nil {
+		return entryBuildResult{}, err
+	}
+	builder.moduleNames = moduleNames
+
 	for _, block := range blocks {
 		if err := builder.addBlock(block); err != nil {
 			return entryBuildResult{}, err
@@ -49,7 +56,7 @@ func (b *scriptEntryBuilder) addBlock(block scriptBlock) error {
 		return nil
 	}
 
-	parsed, err := parseScriptEntries(block)
+	parsed, err := parseScriptEntries(block, b.moduleNames)
 	if err != nil {
 		return err
 	}
@@ -113,8 +120,26 @@ func hasAnyDeclPrefix(decl string, prefixes []string) bool {
 	return false
 }
 
-func parseScriptEntries(block scriptBlock) ([]core.Entry, error) {
-	parsed, err := typescript.ParseEntries(block.source)
+// parseScriptEntries returns the declarations of one script block. Only the
+// instance script is reactive, so `$:` in a module script stays a plain label.
+func parseScriptEntries(block scriptBlock, moduleNames map[string]struct{}) ([]core.Entry, error) {
+	if block.isModuleCtx {
+		return parseTypeScript(block.source)
+	}
+
+	rewritten, err := rewriteReactiveStatements(block.source, moduleNames)
+	if err != nil {
+		return nil, err
+	}
+	parsed, err := parseTypeScript(rewritten.source)
+	if err != nil {
+		return nil, err
+	}
+	return rewritten.restore(parsed), nil
+}
+
+func parseTypeScript(source string) ([]core.Entry, error) {
+	parsed, err := typescript.ParseEntries(source)
 	if err != nil {
 		return nil, fmt.Errorf("error parsing <script> block: %w", err)
 	}

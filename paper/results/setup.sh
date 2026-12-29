@@ -22,10 +22,11 @@ fetch shellcheck koalaman/shellcheck    919d37c4d77a7ce16cfc76ebdd781dd6e8081fa5
 fetch zod        colinhacks/zod         77e72ec29ed70d87ac0a5a3b0b25b0ce3bc0e6c3 &
 fetch rxjs       ReactiveX/rxjs         54796b38a57e6309f9861e174737479bb3f63f61 &
 fetch typeorm    typeorm/typeorm        5bdc67882dee5a02d975d5ed140c9c3f91661116 &
+fetch create-t3-app t3-oss/create-t3-app 4709861f7e67a15564c0460c13e7b4b6cfcae40d &
 wait
 
 (cd ../.. && go build -o paper/results/.work/gohesion .)
-# TypeScript compiler (the version zod uses), needed only by experiment-d.
+# TypeScript compiler (the version zod uses), needed only by experiments d and d2.
 mkdir -p .work/npm
 [ -d .work/npm/node_modules/typescript ] || (cd .work/npm && npm init -y >/dev/null &&
 	npm install --ignore-scripts --no-audit --no-fund --save-exact typescript@5.5.4 >/dev/null)

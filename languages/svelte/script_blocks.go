@@ -15,7 +15,7 @@ type scriptBlock struct {
 }
 
 func parseSvelteTree(src string) (*tree_sitter.Tree, []byte, error) {
-	code := []byte(src)
+	code := normalizeMarkup([]byte(src))
 	parser := tree_sitter.NewParser()
 	defer parser.Close()
 

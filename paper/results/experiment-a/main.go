@@ -2,7 +2,7 @@
 //
 // Run from the repository root, after paper/results/setup.sh:
 //
-//	go run ./paper/results/experiment-a          # about 25 minutes on 8 cores
+//	go run ./paper/results/experiment-a          # about 10 minutes on 8 cores
 //	go run ./paper/results/experiment-a -quick   # about 8 minutes, same output
 //	go run ./paper/results/experiment-a -tables  # only print tables from raw/
 //
@@ -29,8 +29,8 @@ const (
 	maxCut     = 2
 	minCluster = 3
 
-	// Two Open WebUI components have more edges than this. Enumerating their edge
-	// pairs with the CLI would take hours, so lab.PairSearch handles them.
+	// Four Open WebUI components have more edges than this. Enumerating their edge
+	// pairs with the CLI would take up to hours, so lab.PairSearch handles them.
 	maxCLIEdges = 3000
 )
 
@@ -110,22 +110,17 @@ func printTables() {
 	var allClean []lab.Module
 	for _, p := range projects {
 		modules := lab.ReadRun("a-" + p.name + ".json").Modules
-		syntaxErrors, reactive := 0, 0
 		var ok []lab.Module
+		var unparsed []string
 		for _, m := range modules {
-			bad, legacy := lab.HasSyntaxError("svelte", p.name, m.File), lab.HasReactiveStatement(p.name, m.File)
-			if bad {
-				syntaxErrors++
-			}
-			if legacy {
-				reactive++
-			}
-			if !bad && !legacy {
+			if lab.HasSyntaxError("svelte", p.name, m.File) {
+				unparsed = append(unparsed, "`"+m.File+"`")
+			} else {
 				ok = append(ok, m)
 			}
 		}
-		fmt.Printf("%s: %d of %d components have syntax the grammar cannot parse; %d use `$:` statements, which the frontend ignores.\n\n",
-			p.name, syntaxErrors, len(modules), reactive)
+		fmt.Printf("%s: %d of %d components have syntax that is not parsed: %s.\n\n",
+			p.name, len(unparsed), len(modules), strings.Join(unparsed, ", "))
 		names = append(names, p.name)
 		perProject = append(perProject, modules)
 		clean = append(clean, ok)
@@ -138,7 +133,7 @@ func printTables() {
 
 	fmt.Print("All components\n\n")
 	table(names, perProject)
-	fmt.Print("\nOnly components without `$:` statements and without syntax errors\n\n")
+	fmt.Print("\nOnly components without syntax errors\n\n")
 	table(names, clean)
 	lowest(perProject)
 }

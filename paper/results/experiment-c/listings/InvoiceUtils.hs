@@ -1,15 +1,11 @@
+-- InvoiceUtils.hs
 module InvoiceUtils where
-
-import Invoice (Invoice (..), LineItem (..))
-
-invoiceTotal :: Invoice -> Double
-invoiceTotal invoice = sum (map price (lineItems invoice))
-
+import Invoice (Invoice (..))
+invoiceTotal :: Invoice -> Int
+invoiceTotal invoice = sum (lineItems invoice)
 isPaid :: Invoice -> Bool
 isPaid invoice = paidAt invoice /= Nothing
-
-invoiceLabel :: Invoice -> String
-invoiceLabel invoice = "INV-" ++ show (number invoice)
-
+formatInvoice :: Invoice -> String
+formatInvoice invoice = "#" ++ show (number invoice)
 dueDate :: Invoice -> Int
 dueDate invoice = issuedAt invoice + termDays invoice

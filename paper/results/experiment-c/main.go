@@ -24,7 +24,6 @@ import (
 func main() {
 	dir := filepath.Join(lab.Dir(), "experiment-c", "listings")
 	compileHaskell(dir)
-	compileHaskell(filepath.Join(dir, "typed"))
 
 	fmt.Println("| Listing | Nodes counted | n | Islands | C | normalizedCohesion | Weak cuts |\n|---|---|---|---|---|---|---|")
 	for _, l := range []struct {
@@ -34,12 +33,11 @@ func main() {
 		{"listing1.ts", typescript.NewFrontend()},
 		{"listing2.ts", typescript.NewFrontend()},
 		{"InvoiceUtils.hs", haskell.NewFrontend()},
-		{"typed/InvoiceUtils.hs", haskell.NewFrontend()}, // mentions LineItem by name
 	} {
 		path := filepath.Join(dir, l.file)
 		raw, err := lab.AnalyzeFile(l.frontend.LanguageID(), path, 2, 3)
 		lab.Check(err)
-		lab.Check(os.WriteFile(filepath.Join(lab.Dir(), "raw", "c-"+strings.ReplaceAll(l.file, "/", "-")+".json"), append(raw, '\n'), 0o644))
+		lab.Check(os.WriteFile(filepath.Join(lab.Dir(), "raw", "c-"+l.file+".json"), append(raw, '\n'), 0o644))
 		m := lab.Module{File: l.file, Raw: raw}
 		m.Decode()
 

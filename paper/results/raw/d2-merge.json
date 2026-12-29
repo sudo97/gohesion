@@ -1,0 +1,1685 @@
+{
+ "files": 36,
+ "lines": 2631,
+ "droppedProjectImports": 101,
+ "packageImportStatements": 72,
+ "droppedRepeatedPackageBindings": 56,
+ "movedReferences": 163,
+ "renamed": {
+  "clash": [
+   "fs (helpers/git.ts, import)"
+  ],
+  "capture": [],
+  "global": []
+ },
+ "typeErrorsBefore": 23,
+ "newTypeErrors": [
+  "TS2448 Block-scoped variable 'DEFAULT_APP_NAME' used before its declaration.",
+  "TS2454 Variable 'DEFAULT_APP_NAME' is used before being assigned."
+ ],
+ "roots": [
+  "line 1296, index.ts: main().catch((err) => {"
+ ],
+ "declarations": [
+  {
+   "name": "p",
+   "kind": "import",
+   "line": 2,
+   "file": "cli/index.ts",
+   "reachable": true
+  },
+  {
+   "name": "chalk",
+   "kind": "import",
+   "line": 3,
+   "file": "cli/index.ts",
+   "reachable": true
+  },
+  {
+   "name": "Command",
+   "kind": "import",
+   "line": 4,
+   "file": "cli/index.ts",
+   "reachable": true
+  },
+  {
+   "name": "CliFlags",
+   "kind": "interface",
+   "line": 15,
+   "file": "cli/index.ts",
+   "reachable": true
+  },
+  {
+   "name": "CliResults",
+   "kind": "interface",
+   "line": 45,
+   "file": "cli/index.ts",
+   "reachable": true
+  },
+  {
+   "name": "defaultOptions",
+   "kind": "variable",
+   "line": 52,
+   "file": "cli/index.ts",
+   "reachable": true
+  },
+  {
+   "name": "runCli",
+   "kind": "variable",
+   "line": 75,
+   "file": "cli/index.ts",
+   "reachable": true
+  },
+  {
+   "name": "path",
+   "kind": "import",
+   "line": 433,
+   "file": "consts.ts",
+   "reachable": true
+  },
+  {
+   "name": "fileURLToPath",
+   "kind": "import",
+   "line": 434,
+   "file": "consts.ts",
+   "reachable": true
+  },
+  {
+   "name": "__filename",
+   "kind": "variable",
+   "line": 438,
+   "file": "consts.ts",
+   "reachable": true
+  },
+  {
+   "name": "distPath",
+   "kind": "variable",
+   "line": 439,
+   "file": "consts.ts",
+   "reachable": true
+  },
+  {
+   "name": "PKG_ROOT",
+   "kind": "variable",
+   "line": 440,
+   "file": "consts.ts",
+   "reachable": true
+  },
+  {
+   "name": "TITLE_TEXT",
+   "kind": "variable",
+   "line": 444,
+   "file": "consts.ts",
+   "reachable": true
+  },
+  {
+   "name": "DEFAULT_APP_NAME",
+   "kind": "variable",
+   "line": 449,
+   "file": "consts.ts",
+   "reachable": true
+  },
+  {
+   "name": "CREATE_T3_APP",
+   "kind": "variable",
+   "line": 450,
+   "file": "consts.ts",
+   "reachable": true
+  },
+  {
+   "name": "fs",
+   "kind": "import",
+   "line": 453,
+   "file": "helpers/createProject.ts",
+   "reachable": true
+  },
+  {
+   "name": "CreateProjectOptions",
+   "kind": "interface",
+   "line": 463,
+   "file": "helpers/createProject.ts",
+   "reachable": true
+  },
+  {
+   "name": "createProject",
+   "kind": "variable",
+   "line": 473,
+   "file": "helpers/createProject.ts",
+   "reachable": true
+  },
+  {
+   "name": "execa",
+   "kind": "import",
+   "line": 542,
+   "file": "helpers/format.ts",
+   "reachable": true
+  },
+  {
+   "name": "ora",
+   "kind": "import",
+   "line": 543,
+   "file": "helpers/format.ts",
+   "reachable": true
+  },
+  {
+   "name": "formatProject",
+   "kind": "variable",
+   "line": 549,
+   "file": "helpers/format.ts",
+   "reachable": true
+  },
+  {
+   "name": "execSync",
+   "kind": "import",
+   "line": 576,
+   "file": "helpers/git.ts",
+   "reachable": true
+  },
+  {
+   "name": "fs$helpers_git",
+   "kind": "import",
+   "line": 581,
+   "file": "helpers/git.ts",
+   "reachable": true
+  },
+  {
+   "name": "isGitInstalled",
+   "kind": "variable",
+   "line": 586,
+   "file": "helpers/git.ts",
+   "reachable": true
+  },
+  {
+   "name": "isRootGitRepo",
+   "kind": "variable",
+   "line": 596,
+   "file": "helpers/git.ts",
+   "reachable": true
+  },
+  {
+   "name": "isInsideGitRepo",
+   "kind": "variable",
+   "line": 601,
+   "file": "helpers/git.ts",
+   "reachable": true
+  },
+  {
+   "name": "getGitVersion",
+   "kind": "variable",
+   "line": 615,
+   "file": "helpers/git.ts",
+   "reachable": true
+  },
+  {
+   "name": "getDefaultBranch",
+   "kind": "variable",
+   "line": 624,
+   "file": "helpers/git.ts",
+   "reachable": true
+  },
+  {
+   "name": "initializeGit",
+   "kind": "variable",
+   "line": 633,
+   "file": "helpers/git.ts",
+   "reachable": true
+  },
+  {
+   "name": "StdioOption",
+   "kind": "import",
+   "line": 715,
+   "file": "helpers/installDependencies.ts",
+   "reachable": true
+  },
+  {
+   "name": "Ora",
+   "kind": "import",
+   "line": 716,
+   "file": "helpers/installDependencies.ts",
+   "reachable": true
+  },
+  {
+   "name": "execWithSpinner",
+   "kind": "variable",
+   "line": 721,
+   "file": "helpers/installDependencies.ts",
+   "reachable": true
+  },
+  {
+   "name": "runInstallCommand",
+   "kind": "variable",
+   "line": 747,
+   "file": "helpers/installDependencies.ts",
+   "reachable": true
+  },
+  {
+   "name": "installDependencies",
+   "kind": "variable",
+   "line": 785,
+   "file": "helpers/installDependencies.ts",
+   "reachable": true
+  },
+  {
+   "name": "InstallPackagesOptions",
+   "kind": "type",
+   "line": 809,
+   "file": "helpers/installPackages.ts",
+   "reachable": true
+  },
+  {
+   "name": "installPackages",
+   "kind": "variable",
+   "line": 813,
+   "file": "helpers/installPackages.ts",
+   "reachable": true
+  },
+  {
+   "name": "logNextSteps",
+   "kind": "variable",
+   "line": 840,
+   "file": "helpers/logNextSteps.ts",
+   "reachable": true
+  },
+  {
+   "name": "scaffoldProject",
+   "kind": "variable",
+   "line": 912,
+   "file": "helpers/scaffoldProject.ts",
+   "reachable": true
+  },
+  {
+   "name": "SelectBoilerplateProps",
+   "kind": "type",
+   "line": 1008,
+   "file": "helpers/selectBoilerplate.ts",
+   "reachable": true
+  },
+  {
+   "name": "selectAppFile",
+   "kind": "variable",
+   "line": 1012,
+   "file": "helpers/selectBoilerplate.ts",
+   "reachable": true
+  },
+  {
+   "name": "selectLayoutFile",
+   "kind": "variable",
+   "line": 1050,
+   "file": "helpers/selectBoilerplate.ts",
+   "reachable": true
+  },
+  {
+   "name": "selectIndexFile",
+   "kind": "variable",
+   "line": 1073,
+   "file": "helpers/selectBoilerplate.ts",
+   "reachable": true
+  },
+  {
+   "name": "selectPageFile",
+   "kind": "variable",
+   "line": 1112,
+   "file": "helpers/selectBoilerplate.ts",
+   "reachable": true
+  },
+  {
+   "name": "replaceTextInFiles",
+   "kind": "function",
+   "line": 1153,
+   "file": "helpers/setImportAlias.ts",
+   "reachable": true
+  },
+  {
+   "name": "setImportAlias",
+   "kind": "variable",
+   "line": 1172,
+   "file": "helpers/setImportAlias.ts",
+   "reachable": true
+  },
+  {
+   "name": "PackageJson",
+   "kind": "import",
+   "line": 1186,
+   "file": "index.ts",
+   "reachable": true
+  },
+  {
+   "name": "CT3APackageJSON",
+   "kind": "type",
+   "line": 1203,
+   "file": "index.ts",
+   "reachable": true
+  },
+  {
+   "name": "main",
+   "kind": "variable",
+   "line": 1209,
+   "file": "index.ts",
+   "reachable": true
+  },
+  {
+   "name": "betterAuthInstaller",
+   "kind": "variable",
+   "line": 1318,
+   "file": "installers/betterAuth.ts",
+   "reachable": true
+  },
+  {
+   "name": "biomeInstaller",
+   "kind": "variable",
+   "line": 1454,
+   "file": "installers/biome.ts",
+   "reachable": true
+  },
+  {
+   "name": "sanitizeName",
+   "kind": "variable",
+   "line": 1486,
+   "file": "installers/dbContainer.ts",
+   "reachable": true
+  },
+  {
+   "name": "dbContainerInstaller",
+   "kind": "variable",
+   "line": 1492,
+   "file": "installers/dbContainer.ts",
+   "reachable": true
+  },
+  {
+   "name": "dependencyVersionMap",
+   "kind": "variable",
+   "line": 1522,
+   "file": "installers/dependencyVersionMap.ts",
+   "reachable": true
+  },
+  {
+   "name": "AvailableDependencies",
+   "kind": "type",
+   "line": 1570,
+   "file": "installers/dependencyVersionMap.ts",
+   "reachable": true
+  },
+  {
+   "name": "drizzleInstaller",
+   "kind": "variable",
+   "line": 1581,
+   "file": "installers/drizzle.ts",
+   "reachable": true
+  },
+  {
+   "name": "crypto",
+   "kind": "import",
+   "line": 1665,
+   "file": "installers/envVars.ts",
+   "reachable": true
+  },
+  {
+   "name": "envVariablesInstaller",
+   "kind": "variable",
+   "line": 1672,
+   "file": "installers/envVars.ts",
+   "reachable": true
+  },
+  {
+   "name": "getEnvContent",
+   "kind": "variable",
+   "line": 1744,
+   "file": "installers/envVars.ts",
+   "reachable": true
+  },
+  {
+   "name": "exampleEnvContent",
+   "kind": "variable",
+   "line": 1821,
+   "file": "installers/envVars.ts",
+   "reachable": true
+  },
+  {
+   "name": "dynamicEslintInstaller",
+   "kind": "variable",
+   "line": 1845,
+   "file": "installers/eslint.ts",
+   "reachable": true
+  },
+  {
+   "name": "availablePackages",
+   "kind": "variable",
+   "line": 1923,
+   "file": "installers/index.ts",
+   "reachable": true
+  },
+  {
+   "name": "AvailablePackages",
+   "kind": "type",
+   "line": 1935,
+   "file": "installers/index.ts",
+   "reachable": true
+  },
+  {
+   "name": "databaseProviders",
+   "kind": "variable",
+   "line": 1937,
+   "file": "installers/index.ts",
+   "reachable": true
+  },
+  {
+   "name": "DatabaseProvider",
+   "kind": "type",
+   "line": 1943,
+   "file": "installers/index.ts",
+   "reachable": true
+  },
+  {
+   "name": "InstallerOptions",
+   "kind": "interface",
+   "line": 1945,
+   "file": "installers/index.ts",
+   "reachable": true
+  },
+  {
+   "name": "Installer",
+   "kind": "type",
+   "line": 1956,
+   "file": "installers/index.ts",
+   "reachable": true
+  },
+  {
+   "name": "PkgInstallerMap",
+   "kind": "type",
+   "line": 1958,
+   "file": "installers/index.ts",
+   "reachable": true
+  },
+  {
+   "name": "buildPkgInstallerMap",
+   "kind": "variable",
+   "line": 1966,
+   "file": "installers/index.ts",
+   "reachable": true
+  },
+  {
+   "name": "nextAuthInstaller",
+   "kind": "variable",
+   "line": 2021,
+   "file": "installers/nextAuth.ts",
+   "reachable": true
+  },
+  {
+   "name": "prismaInstaller",
+   "kind": "variable",
+   "line": 2070,
+   "file": "installers/prisma.ts",
+   "reachable": true
+  },
+  {
+   "name": "tailwindInstaller",
+   "kind": "variable",
+   "line": 2156,
+   "file": "installers/tailwind.ts",
+   "reachable": true
+  },
+  {
+   "name": "trpcInstaller",
+   "kind": "variable",
+   "line": 2183,
+   "file": "installers/trpc.ts",
+   "reachable": true
+  },
+  {
+   "name": "sortPackageJson",
+   "kind": "import",
+   "line": 2314,
+   "file": "utils/addPackageDependency.ts",
+   "reachable": true
+  },
+  {
+   "name": "addPackageDependency",
+   "kind": "variable",
+   "line": 2319,
+   "file": "utils/addPackageDependency.ts",
+   "reachable": true
+  },
+  {
+   "name": "addPackageScript",
+   "kind": "variable",
+   "line": 2352,
+   "file": "utils/addPackageScript.ts",
+   "reachable": true
+  },
+  {
+   "name": "getVersion",
+   "kind": "variable",
+   "line": 2380,
+   "file": "utils/getT3Version.ts",
+   "reachable": true
+  },
+  {
+   "name": "PackageManager",
+   "kind": "type",
+   "line": 2389,
+   "file": "utils/getUserPkgManager.ts",
+   "reachable": true
+  },
+  {
+   "name": "getUserPkgManager",
+   "kind": "variable",
+   "line": 2391,
+   "file": "utils/getUserPkgManager.ts",
+   "reachable": true
+  },
+  {
+   "name": "IsTTYError",
+   "kind": "class",
+   "line": 2412,
+   "file": "utils/isTTYError.ts",
+   "reachable": true
+  },
+  {
+   "name": "logger",
+   "kind": "variable",
+   "line": 2421,
+   "file": "utils/logger.ts",
+   "reachable": true
+  },
+  {
+   "name": "pathModule",
+   "kind": "import",
+   "line": 2437,
+   "file": "utils/parseNameAndPath.ts",
+   "reachable": true
+  },
+  {
+   "name": "parseNameAndPath",
+   "kind": "variable",
+   "line": 2456,
+   "file": "utils/parseNameAndPath.ts",
+   "reachable": true
+  },
+  {
+   "name": "removeTrailingSlash",
+   "kind": "variable",
+   "line": 2481,
+   "file": "utils/removeTrailingSlash.ts",
+   "reachable": true
+  },
+  {
+   "name": "gradient",
+   "kind": "import",
+   "line": 2490,
+   "file": "utils/renderTitle.ts",
+   "reachable": true
+  },
+  {
+   "name": "poimandresTheme",
+   "kind": "variable",
+   "line": 2496,
+   "file": "utils/renderTitle.ts",
+   "reachable": true
+  },
+  {
+   "name": "renderTitle",
+   "kind": "variable",
+   "line": 2505,
+   "file": "utils/renderTitle.ts",
+   "reachable": true
+  },
+  {
+   "name": "https",
+   "kind": "import",
+   "line": 2518,
+   "file": "utils/renderVersionWarning.ts",
+   "reachable": true
+  },
+  {
+   "name": "renderVersionWarning",
+   "kind": "variable",
+   "line": 2523,
+   "file": "utils/renderVersionWarning.ts",
+   "reachable": true
+  },
+  {
+   "name": "DistTagsBody",
+   "kind": "interface",
+   "line": 2557,
+   "file": "utils/renderVersionWarning.ts",
+   "reachable": true
+  },
+  {
+   "name": "checkForLatestVersion",
+   "kind": "function",
+   "line": 2561,
+   "file": "utils/renderVersionWarning.ts",
+   "reachable": true
+  },
+  {
+   "name": "getNpmVersion",
+   "kind": "variable",
+   "line": 2587,
+   "file": "utils/renderVersionWarning.ts",
+   "reachable": true
+  },
+  {
+   "name": "validationRegExp",
+   "kind": "variable",
+   "line": 2600,
+   "file": "utils/validateAppName.ts",
+   "reachable": true
+  },
+  {
+   "name": "validateAppName",
+   "kind": "variable",
+   "line": 2604,
+   "file": "utils/validateAppName.ts",
+   "reachable": true
+  },
+  {
+   "name": "validateImportAlias",
+   "kind": "variable",
+   "line": 2624,
+   "file": "utils/validateImportAlias.ts",
+   "reachable": true
+  }
+ ],
+ "edges": [
+  [
+   "CliFlags",
+   "DatabaseProvider"
+  ],
+  [
+   "CliResults",
+   "AvailablePackages"
+  ],
+  [
+   "CliResults",
+   "CliFlags"
+  ],
+  [
+   "CliResults",
+   "DatabaseProvider"
+  ],
+  [
+   "defaultOptions",
+   "CliResults"
+  ],
+  [
+   "defaultOptions",
+   "DEFAULT_APP_NAME"
+  ],
+  [
+   "runCli",
+   "CliResults"
+  ],
+  [
+   "runCli",
+   "defaultOptions"
+  ],
+  [
+   "runCli",
+   "Command"
+  ],
+  [
+   "runCli",
+   "CREATE_T3_APP"
+  ],
+  [
+   "runCli",
+   "databaseProviders"
+  ],
+  [
+   "runCli",
+   "getVersion"
+  ],
+  [
+   "runCli",
+   "chalk"
+  ],
+  [
+   "runCli",
+   "logger"
+  ],
+  [
+   "runCli",
+   "IsTTYError"
+  ],
+  [
+   "runCli",
+   "getUserPkgManager"
+  ],
+  [
+   "runCli",
+   "p"
+  ],
+  [
+   "runCli",
+   "validateAppName"
+  ],
+  [
+   "runCli",
+   "validateImportAlias"
+  ],
+  [
+   "runCli",
+   "AvailablePackages"
+  ],
+  [
+   "runCli",
+   "DatabaseProvider"
+  ],
+  [
+   "__filename",
+   "fileURLToPath"
+  ],
+  [
+   "distPath",
+   "path"
+  ],
+  [
+   "distPath",
+   "__filename"
+  ],
+  [
+   "PKG_ROOT",
+   "path"
+  ],
+  [
+   "PKG_ROOT",
+   "distPath"
+  ],
+  [
+   "CreateProjectOptions",
+   "PkgInstallerMap"
+  ],
+  [
+   "CreateProjectOptions",
+   "DatabaseProvider"
+  ],
+  [
+   "createProject",
+   "CreateProjectOptions"
+  ],
+  [
+   "createProject",
+   "getUserPkgManager"
+  ],
+  [
+   "createProject",
+   "path"
+  ],
+  [
+   "createProject",
+   "scaffoldProject"
+  ],
+  [
+   "createProject",
+   "installPackages"
+  ],
+  [
+   "createProject",
+   "fs"
+  ],
+  [
+   "createProject",
+   "PKG_ROOT"
+  ],
+  [
+   "createProject",
+   "selectLayoutFile"
+  ],
+  [
+   "createProject",
+   "selectPageFile"
+  ],
+  [
+   "createProject",
+   "selectAppFile"
+  ],
+  [
+   "createProject",
+   "selectIndexFile"
+  ],
+  [
+   "formatProject",
+   "PackageManager"
+  ],
+  [
+   "formatProject",
+   "logger"
+  ],
+  [
+   "formatProject",
+   "ora"
+  ],
+  [
+   "formatProject",
+   "execa"
+  ],
+  [
+   "formatProject",
+   "chalk"
+  ],
+  [
+   "isGitInstalled",
+   "execSync"
+  ],
+  [
+   "isRootGitRepo",
+   "fs$helpers_git"
+  ],
+  [
+   "isRootGitRepo",
+   "path"
+  ],
+  [
+   "isInsideGitRepo",
+   "execa"
+  ],
+  [
+   "getGitVersion",
+   "execSync"
+  ],
+  [
+   "getDefaultBranch",
+   "execSync"
+  ],
+  [
+   "initializeGit",
+   "logger"
+  ],
+  [
+   "initializeGit",
+   "isGitInstalled"
+  ],
+  [
+   "initializeGit",
+   "ora"
+  ],
+  [
+   "initializeGit",
+   "isRootGitRepo"
+  ],
+  [
+   "initializeGit",
+   "isInsideGitRepo"
+  ],
+  [
+   "initializeGit",
+   "path"
+  ],
+  [
+   "initializeGit",
+   "p"
+  ],
+  [
+   "initializeGit",
+   "chalk"
+  ],
+  [
+   "initializeGit",
+   "fs$helpers_git"
+  ],
+  [
+   "initializeGit",
+   "getDefaultBranch"
+  ],
+  [
+   "initializeGit",
+   "getGitVersion"
+  ],
+  [
+   "initializeGit",
+   "execa"
+  ],
+  [
+   "execWithSpinner",
+   "PackageManager"
+  ],
+  [
+   "execWithSpinner",
+   "StdioOption"
+  ],
+  [
+   "execWithSpinner",
+   "Ora"
+  ],
+  [
+   "execWithSpinner",
+   "ora"
+  ],
+  [
+   "execWithSpinner",
+   "execa"
+  ],
+  [
+   "runInstallCommand",
+   "PackageManager"
+  ],
+  [
+   "runInstallCommand",
+   "Ora"
+  ],
+  [
+   "runInstallCommand",
+   "execa"
+  ],
+  [
+   "runInstallCommand",
+   "execWithSpinner"
+  ],
+  [
+   "installDependencies",
+   "logger"
+  ],
+  [
+   "installDependencies",
+   "getUserPkgManager"
+  ],
+  [
+   "installDependencies",
+   "runInstallCommand"
+  ],
+  [
+   "installDependencies",
+   "ora"
+  ],
+  [
+   "installDependencies",
+   "chalk"
+  ],
+  [
+   "InstallPackagesOptions",
+   "InstallerOptions"
+  ],
+  [
+   "InstallPackagesOptions",
+   "PkgInstallerMap"
+  ],
+  [
+   "installPackages",
+   "InstallPackagesOptions"
+  ],
+  [
+   "installPackages",
+   "logger"
+  ],
+  [
+   "installPackages",
+   "ora"
+  ],
+  [
+   "installPackages",
+   "chalk"
+  ],
+  [
+   "logNextSteps",
+   "DEFAULT_APP_NAME"
+  ],
+  [
+   "logNextSteps",
+   "InstallerOptions"
+  ],
+  [
+   "logNextSteps",
+   "getUserPkgManager"
+  ],
+  [
+   "logNextSteps",
+   "logger"
+  ],
+  [
+   "logNextSteps",
+   "isInsideGitRepo"
+  ],
+  [
+   "logNextSteps",
+   "isRootGitRepo"
+  ],
+  [
+   "scaffoldProject",
+   "InstallerOptions"
+  ],
+  [
+   "scaffoldProject",
+   "path"
+  ],
+  [
+   "scaffoldProject",
+   "PKG_ROOT"
+  ],
+  [
+   "scaffoldProject",
+   "logger"
+  ],
+  [
+   "scaffoldProject",
+   "chalk"
+  ],
+  [
+   "scaffoldProject",
+   "ora"
+  ],
+  [
+   "scaffoldProject",
+   "fs$helpers_git"
+  ],
+  [
+   "scaffoldProject",
+   "p"
+  ],
+  [
+   "SelectBoilerplateProps",
+   "InstallerOptions"
+  ],
+  [
+   "selectAppFile",
+   "SelectBoilerplateProps"
+  ],
+  [
+   "selectAppFile",
+   "path"
+  ],
+  [
+   "selectAppFile",
+   "PKG_ROOT"
+  ],
+  [
+   "selectAppFile",
+   "fs$helpers_git"
+  ],
+  [
+   "selectLayoutFile",
+   "SelectBoilerplateProps"
+  ],
+  [
+   "selectLayoutFile",
+   "path"
+  ],
+  [
+   "selectLayoutFile",
+   "PKG_ROOT"
+  ],
+  [
+   "selectLayoutFile",
+   "fs$helpers_git"
+  ],
+  [
+   "selectIndexFile",
+   "SelectBoilerplateProps"
+  ],
+  [
+   "selectIndexFile",
+   "path"
+  ],
+  [
+   "selectIndexFile",
+   "PKG_ROOT"
+  ],
+  [
+   "selectIndexFile",
+   "fs$helpers_git"
+  ],
+  [
+   "selectPageFile",
+   "SelectBoilerplateProps"
+  ],
+  [
+   "selectPageFile",
+   "path"
+  ],
+  [
+   "selectPageFile",
+   "PKG_ROOT"
+  ],
+  [
+   "selectPageFile",
+   "fs$helpers_git"
+  ],
+  [
+   "replaceTextInFiles",
+   "fs"
+  ],
+  [
+   "replaceTextInFiles",
+   "path"
+  ],
+  [
+   "setImportAlias",
+   "replaceTextInFiles"
+  ],
+  [
+   "CT3APackageJSON",
+   "PackageJson"
+  ],
+  [
+   "main",
+   "getNpmVersion"
+  ],
+  [
+   "main",
+   "getUserPkgManager"
+  ],
+  [
+   "main",
+   "renderTitle"
+  ],
+  [
+   "main",
+   "renderVersionWarning"
+  ],
+  [
+   "main",
+   "runCli"
+  ],
+  [
+   "main",
+   "buildPkgInstallerMap"
+  ],
+  [
+   "main",
+   "parseNameAndPath"
+  ],
+  [
+   "main",
+   "createProject"
+  ],
+  [
+   "main",
+   "fs$helpers_git"
+  ],
+  [
+   "main",
+   "path"
+  ],
+  [
+   "main",
+   "CT3APackageJSON"
+  ],
+  [
+   "main",
+   "getVersion"
+  ],
+  [
+   "main",
+   "execa"
+  ],
+  [
+   "main",
+   "setImportAlias"
+  ],
+  [
+   "main",
+   "installDependencies"
+  ],
+  [
+   "main",
+   "logger"
+  ],
+  [
+   "main",
+   "formatProject"
+  ],
+  [
+   "main",
+   "initializeGit"
+  ],
+  [
+   "main",
+   "logNextSteps"
+  ],
+  [
+   "betterAuthInstaller",
+   "Installer"
+  ],
+  [
+   "betterAuthInstaller",
+   "AvailableDependencies"
+  ],
+  [
+   "betterAuthInstaller",
+   "addPackageDependency"
+  ],
+  [
+   "betterAuthInstaller",
+   "path"
+  ],
+  [
+   "betterAuthInstaller",
+   "PKG_ROOT"
+  ],
+  [
+   "betterAuthInstaller",
+   "fs$helpers_git"
+  ],
+  [
+   "biomeInstaller",
+   "Installer"
+  ],
+  [
+   "biomeInstaller",
+   "addPackageDependency"
+  ],
+  [
+   "biomeInstaller",
+   "path"
+  ],
+  [
+   "biomeInstaller",
+   "PKG_ROOT"
+  ],
+  [
+   "biomeInstaller",
+   "fs$helpers_git"
+  ],
+  [
+   "biomeInstaller",
+   "addPackageScript"
+  ],
+  [
+   "dbContainerInstaller",
+   "Installer"
+  ],
+  [
+   "dbContainerInstaller",
+   "path"
+  ],
+  [
+   "dbContainerInstaller",
+   "PKG_ROOT"
+  ],
+  [
+   "dbContainerInstaller",
+   "fs"
+  ],
+  [
+   "dbContainerInstaller",
+   "parseNameAndPath"
+  ],
+  [
+   "dbContainerInstaller",
+   "sanitizeName"
+  ],
+  [
+   "AvailableDependencies",
+   "dependencyVersionMap"
+  ],
+  [
+   "drizzleInstaller",
+   "Installer"
+  ],
+  [
+   "drizzleInstaller",
+   "addPackageDependency"
+  ],
+  [
+   "drizzleInstaller",
+   "path"
+  ],
+  [
+   "drizzleInstaller",
+   "PKG_ROOT"
+  ],
+  [
+   "drizzleInstaller",
+   "fs$helpers_git"
+  ],
+  [
+   "drizzleInstaller",
+   "addPackageScript"
+  ],
+  [
+   "envVariablesInstaller",
+   "Installer"
+  ],
+  [
+   "envVariablesInstaller",
+   "getEnvContent"
+  ],
+  [
+   "envVariablesInstaller",
+   "path"
+  ],
+  [
+   "envVariablesInstaller",
+   "PKG_ROOT"
+  ],
+  [
+   "envVariablesInstaller",
+   "fs$helpers_git"
+  ],
+  [
+   "envVariablesInstaller",
+   "exampleEnvContent"
+  ],
+  [
+   "envVariablesInstaller",
+   "crypto"
+  ],
+  [
+   "getEnvContent",
+   "DatabaseProvider"
+  ],
+  [
+   "dynamicEslintInstaller",
+   "Installer"
+  ],
+  [
+   "dynamicEslintInstaller",
+   "AvailableDependencies"
+  ],
+  [
+   "dynamicEslintInstaller",
+   "addPackageDependency"
+  ],
+  [
+   "dynamicEslintInstaller",
+   "path"
+  ],
+  [
+   "dynamicEslintInstaller",
+   "PKG_ROOT"
+  ],
+  [
+   "dynamicEslintInstaller",
+   "fs$helpers_git"
+  ],
+  [
+   "dynamicEslintInstaller",
+   "getUserPkgManager"
+  ],
+  [
+   "dynamicEslintInstaller",
+   "addPackageScript"
+  ],
+  [
+   "AvailablePackages",
+   "availablePackages"
+  ],
+  [
+   "DatabaseProvider",
+   "databaseProviders"
+  ],
+  [
+   "InstallerOptions",
+   "PackageManager"
+  ],
+  [
+   "InstallerOptions",
+   "PkgInstallerMap"
+  ],
+  [
+   "InstallerOptions",
+   "DatabaseProvider"
+  ],
+  [
+   "Installer",
+   "InstallerOptions"
+  ],
+  [
+   "PkgInstallerMap",
+   "AvailablePackages"
+  ],
+  [
+   "PkgInstallerMap",
+   "Installer"
+  ],
+  [
+   "buildPkgInstallerMap",
+   "AvailablePackages"
+  ],
+  [
+   "buildPkgInstallerMap",
+   "DatabaseProvider"
+  ],
+  [
+   "buildPkgInstallerMap",
+   "PkgInstallerMap"
+  ],
+  [
+   "buildPkgInstallerMap",
+   "nextAuthInstaller"
+  ],
+  [
+   "buildPkgInstallerMap",
+   "betterAuthInstaller"
+  ],
+  [
+   "buildPkgInstallerMap",
+   "prismaInstaller"
+  ],
+  [
+   "buildPkgInstallerMap",
+   "drizzleInstaller"
+  ],
+  [
+   "buildPkgInstallerMap",
+   "tailwindInstaller"
+  ],
+  [
+   "buildPkgInstallerMap",
+   "trpcInstaller"
+  ],
+  [
+   "buildPkgInstallerMap",
+   "dbContainerInstaller"
+  ],
+  [
+   "buildPkgInstallerMap",
+   "envVariablesInstaller"
+  ],
+  [
+   "buildPkgInstallerMap",
+   "dynamicEslintInstaller"
+  ],
+  [
+   "buildPkgInstallerMap",
+   "biomeInstaller"
+  ],
+  [
+   "nextAuthInstaller",
+   "Installer"
+  ],
+  [
+   "nextAuthInstaller",
+   "AvailableDependencies"
+  ],
+  [
+   "nextAuthInstaller",
+   "addPackageDependency"
+  ],
+  [
+   "nextAuthInstaller",
+   "path"
+  ],
+  [
+   "nextAuthInstaller",
+   "PKG_ROOT"
+  ],
+  [
+   "nextAuthInstaller",
+   "fs$helpers_git"
+  ],
+  [
+   "prismaInstaller",
+   "Installer"
+  ],
+  [
+   "prismaInstaller",
+   "addPackageDependency"
+  ],
+  [
+   "prismaInstaller",
+   "path"
+  ],
+  [
+   "prismaInstaller",
+   "PKG_ROOT"
+  ],
+  [
+   "prismaInstaller",
+   "fs$helpers_git"
+  ],
+  [
+   "prismaInstaller",
+   "addPackageScript"
+  ],
+  [
+   "tailwindInstaller",
+   "Installer"
+  ],
+  [
+   "tailwindInstaller",
+   "addPackageDependency"
+  ],
+  [
+   "tailwindInstaller",
+   "path"
+  ],
+  [
+   "tailwindInstaller",
+   "PKG_ROOT"
+  ],
+  [
+   "tailwindInstaller",
+   "fs$helpers_git"
+  ],
+  [
+   "trpcInstaller",
+   "Installer"
+  ],
+  [
+   "trpcInstaller",
+   "addPackageDependency"
+  ],
+  [
+   "trpcInstaller",
+   "path"
+  ],
+  [
+   "trpcInstaller",
+   "PKG_ROOT"
+  ],
+  [
+   "trpcInstaller",
+   "fs$helpers_git"
+  ],
+  [
+   "addPackageDependency",
+   "AvailableDependencies"
+  ],
+  [
+   "addPackageDependency",
+   "fs$helpers_git"
+  ],
+  [
+   "addPackageDependency",
+   "path"
+  ],
+  [
+   "addPackageDependency",
+   "PackageJson"
+  ],
+  [
+   "addPackageDependency",
+   "dependencyVersionMap"
+  ],
+  [
+   "addPackageDependency",
+   "sortPackageJson"
+  ],
+  [
+   "addPackageScript",
+   "path"
+  ],
+  [
+   "addPackageScript",
+   "fs$helpers_git"
+  ],
+  [
+   "addPackageScript",
+   "PackageJson"
+  ],
+  [
+   "addPackageScript",
+   "sortPackageJson"
+  ],
+  [
+   "getVersion",
+   "path"
+  ],
+  [
+   "getVersion",
+   "PKG_ROOT"
+  ],
+  [
+   "getVersion",
+   "fs$helpers_git"
+  ],
+  [
+   "getVersion",
+   "PackageJson"
+  ],
+  [
+   "getUserPkgManager",
+   "PackageManager"
+  ],
+  [
+   "logger",
+   "chalk"
+  ],
+  [
+   "parseNameAndPath",
+   "removeTrailingSlash"
+  ],
+  [
+   "parseNameAndPath",
+   "pathModule"
+  ],
+  [
+   "renderTitle",
+   "gradient"
+  ],
+  [
+   "renderTitle",
+   "poimandresTheme"
+  ],
+  [
+   "renderTitle",
+   "getUserPkgManager"
+  ],
+  [
+   "renderTitle",
+   "TITLE_TEXT"
+  ],
+  [
+   "renderVersionWarning",
+   "getVersion"
+  ],
+  [
+   "renderVersionWarning",
+   "logger"
+  ],
+  [
+   "checkForLatestVersion",
+   "https"
+  ],
+  [
+   "checkForLatestVersion",
+   "DistTagsBody"
+  ],
+  [
+   "getNpmVersion",
+   "checkForLatestVersion"
+  ],
+  [
+   "getNpmVersion",
+   "execSync"
+  ],
+  [
+   "validateAppName",
+   "removeTrailingSlash"
+  ],
+  [
+   "validateAppName",
+   "validationRegExp"
+  ]
+ ]
+}
