@@ -1,0 +1,42 @@
+{
+  "files": 21,
+  "lines": 16623,
+  "droppedImportAndExportStatements": 104,
+  "topLevelSymbols": 1295,
+  "movedReferences": 2134,
+  "renamed": {
+    "clash": [
+      "RawIssue (errors.ts)",
+      "_emoji (regexes.ts)",
+      "_null (regexes.ts)",
+      "_undefined (regexes.ts)",
+      "validateAsync (schemas.ts)",
+      "getTupleOptStart (schemas.ts)"
+    ],
+    "capture": [
+      "issue (util.ts)",
+      "clone (util.ts)",
+      "isObject (util.ts)",
+      "allowsEval (util.ts)"
+    ],
+    "global": [
+      "File (schemas.ts)",
+      "Omit (util.ts)"
+    ]
+  },
+  "typeErrorsBefore": [],
+  "typeErrorsAfter": [
+    "TS2448 zod-v4-core.ts:6502 Block-scoped variable 'NUMBER_FORMAT_RANGES' used before its declaration.",
+    "TS2454 zod-v4-core.ts:6502 Variable 'NUMBER_FORMAT_RANGES' is used before being assigned.",
+    "TS2448 zod-v4-core.ts:6503 Block-scoped variable 'BIGINT_FORMAT_RANGES' used before its declaration.",
+    "TS2454 zod-v4-core.ts:6503 Variable 'BIGINT_FORMAT_RANGES' is used before being assigned.",
+    "TS2448 zod-v4-core.ts:6556 Block-scoped variable 'base64Charset' used before its declaration.",
+    "TS2454 zod-v4-core.ts:6556 Variable 'base64Charset' is used before being assigned.",
+    "TS2448 zod-v4-core.ts:6556 Block-scoped variable 'base64' used before its declaration.",
+    "TS2454 zod-v4-core.ts:6556 Variable 'base64' is used before being assigned.",
+    "TS2448 zod-v4-core.ts:6557 Block-scoped variable 'base64urlCharset' used before its declaration.",
+    "TS2454 zod-v4-core.ts:6557 Variable 'base64urlCharset' is used before being assigned.",
+    "TS2448 zod-v4-core.ts:6557 Block-scoped variable 'base64url' used before its declaration.",
+    "TS2454 zod-v4-core.ts:6557 Variable 'base64url' is used before being assigned."
+  ]
+}

@@ -1,0 +1,63 @@
+{
+  "aeson": [
+    {
+      "maxCut": 2,
+      "finished": false,
+      "seconds": 600.001,
+      "stoppedIn": "src/Data/Aeson/Types/FromJSON.hs"
+    },
+    {
+      "maxCut": 1,
+      "finished": true,
+      "seconds": 1.855
+    }
+  ],
+  "megaparsec": [
+    {
+      "maxCut": 2,
+      "finished": true,
+      "seconds": 8.87
+    }
+  ],
+  "rxjs": [
+    {
+      "maxCut": 2,
+      "finished": true,
+      "seconds": 0.15
+    }
+  ],
+  "shellcheck": [
+    {
+      "maxCut": 2,
+      "finished": false,
+      "seconds": 600.002,
+      "stoppedIn": "src/ShellCheck/Analytics.hs"
+    },
+    {
+      "maxCut": 1,
+      "finished": true,
+      "seconds": 6.752
+    }
+  ],
+  "typeorm": [
+    {
+      "maxCut": 2,
+      "finished": true,
+      "seconds": 7.784
+    }
+  ],
+  "xmonad": [
+    {
+      "maxCut": 2,
+      "finished": true,
+      "seconds": 34.842
+    }
+  ],
+  "zod": [
+    {
+      "maxCut": 2,
+      "finished": true,
+      "seconds": 287.644
+    }
+  ]
+}
