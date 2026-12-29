@@ -3,7 +3,7 @@
 `gohesion` analyzes TypeScript, Svelte, PHP, Haskell, and Go source and builds dependency graphs to surface:
 
 - **islands** (connected components of declarations)
-- **cohesion** (how concentrated dependencies are)
+- **cohesion** (how concentrated dependencies are), as a raw and a [size-normalized score](#cohesion-scores)
 - **seams** (small edge cuts that split a component into two meaningful parts)
 - **class-level structure** (same analysis inside each class)
 
@@ -68,14 +68,37 @@ The language is chosen with `-language`, not by extension. If `-language` is mis
 
 ---
 
+## Cohesion scores
+
+Two scores are reported for every module and every class. `n` is the number of nodes and `s_i` is the size of the i-th island.
+
+| Score | Formula | Range |
+| --- | --- | --- |
+| `cohesion` (raw) | `C = Σ (s_i / n)²` | `[1/n, 1]` |
+| `normalizedCohesion` | `C_norm = (C − 1/n) / (1 − 1/n)` | `[0, 1]` |
+
+Both are `1` when all nodes form a single island. When all nodes are isolated, the raw score is `1/n`, which depends on module size, while the normalized score is always `0`. Use the normalized score to compare modules of different sizes.
+
+| Islands | `cohesion` | `normalizedCohesion` |
+| --- | --- | --- |
+| 2 + 3 | 0.52 | 0.4 |
+| 5 + 5 | 0.5 | 0.444 |
+| 9 + 1 | 0.82 | 0.8 |
+
+**Trivial modules.** With `n = 0` or `n = 1` the normalized formula is undefined, so no number is reported. JSON output has `"normalizedCohesion": null` and `"trivial": true`; ASCII output shows `n/a (trivial: fewer than 2 nodes)`. The raw score is still `1` for these modules. Exclude them when computing statistics over either score. The same applies to classes with fewer than two members.
+
+---
+
 ## Output model (JSON)
 
 Top-level shape:
 
 - `numGroups`: number of module-level islands
-- `cohesion`: module-level cohesion score
+- `cohesion`: module-level raw cohesion score
+- `normalizedCohesion`: module-level normalized cohesion score, or `null` for a trivial module
+- `trivial`: `true` when the module has fewer than two nodes
 - `groups[]`: each module island with members and seams
-- `classes[]`: class analyses (`className`, `numGroups`, `cohesion`, `groups`)
+- `classes[]`: class analyses (`className`, `numGroups`, `cohesion`, `normalizedCohesion`, `trivial`, `groups`)
 
 Each `groups[]` item:
 

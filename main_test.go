@@ -1,6 +1,9 @@
 package main
 
 import (
+	"encoding/json"
+	"io"
+	"math"
 	"os"
 	"path/filepath"
 	"strings"
@@ -284,6 +287,167 @@ func TestSeamCutEdges_DuplicateDepsAreNotBidirectional(t *testing.T) {
 	if edges[0].Bidirectional {
 		t.Fatalf("duplicate deps on one target are not a cycle: %#v", edges[0])
 	}
+}
+
+// twoIslandSource holds five module nodes in islands of 2 and 3, and a class
+// whose four members form two islands of 2.
+const twoIslandSource = `const a = 1
+const b = a
+const c = 2
+const d = c
+class Box {
+  x = d
+  y = 2
+  getX() { return this.x }
+  getY() { return this.y }
+}
+`
+
+func TestAnalyzeModule_ReportsNormalizedCohesionForModuleAndClass(t *testing.T) {
+	result := analyzeTypescript(t, twoIslandSource)
+
+	assertScores(t, "module", result.Cohesion, result.NormalizedCohesion, 0.52, 0.4)
+	if result.Trivial {
+		t.Errorf("a five-node module must not be trivial")
+	}
+
+	if len(result.Classes) != 1 {
+		t.Fatalf("expected 1 class, got %d", len(result.Classes))
+	}
+	class := result.Classes[0]
+	assertScores(t, "class", class.Cohesion, class.NormalizedCohesion, 0.5, 1.0/3.0)
+	if class.Trivial {
+		t.Errorf("a four-member class must not be trivial")
+	}
+}
+
+func TestWriteJSON_NormalizedCohesionAndTrivialMarker(t *testing.T) {
+	cases := []struct {
+		name           string
+		src            string
+		wantCohesion   float64
+		wantNormalized any
+		wantTrivial    bool
+	}{
+		{"several islands", twoIslandSource, 0.52, 0.4, false},
+		{"isolated nodes keep a zero score", "const a = 1\nconst b = 2\n", 0.5, 0.0, false},
+		{"one node", "const a = 1\n", 1, nil, true},
+		{"no nodes", "", 1, nil, true},
+	}
+
+	for _, tc := range cases {
+		t.Run(tc.name, func(t *testing.T) {
+			var out strings.Builder
+			if err := writeJSONTo(&out, analyzeTypescript(t, tc.src)); err != nil {
+				t.Fatalf("writeJSONTo failed: %v", err)
+			}
+			var decoded map[string]any
+			if err := json.Unmarshal([]byte(out.String()), &decoded); err != nil {
+				t.Fatalf("invalid json: %v", err)
+			}
+
+			normalized, present := decoded["normalizedCohesion"]
+			if !present {
+				t.Fatalf("normalizedCohesion must always be present:\n%s", out.String())
+			}
+			if normalized != tc.wantNormalized {
+				t.Errorf("normalizedCohesion: want %v, got %v", tc.wantNormalized, normalized)
+			}
+			if decoded["trivial"] != tc.wantTrivial {
+				t.Errorf("trivial: want %v, got %v", tc.wantTrivial, decoded["trivial"])
+			}
+			if got, ok := decoded["cohesion"].(float64); !ok || math.Abs(got-tc.wantCohesion) > 1e-9 {
+				t.Errorf("cohesion: want %v, got %v", tc.wantCohesion, decoded["cohesion"])
+			}
+		})
+	}
+}
+
+func TestPrintAsciiReport_ShowsNormalizedCohesionNextToCohesion(t *testing.T) {
+	report := captureStdout(t, func() {
+		printAsciiReport("x.ts", analyzeTypescript(t, twoIslandSource), 60)
+	})
+	assertContains(t, report, "cohesion: 0.5200\nnormalizedCohesion: 0.4000\n")
+	assertContains(t, report, "cohesion: 0.5000\nnormalizedCohesion: 0.3333\n")
+}
+
+func TestPrintAsciiReport_MarksTrivialModuleAndClass(t *testing.T) {
+	report := captureStdout(t, func() {
+		printAsciiReport("x.ts", analyzeTypescript(t, "class Only {\n  x = 1\n}\n"), 60)
+	})
+	marker := "cohesion: 1.0000\nnormalizedCohesion: n/a (trivial: fewer than 2 nodes)\n"
+	if got := strings.Count(report, marker); got != 2 {
+		t.Fatalf("expected the trivial marker for module and class, got %d\n%s", got, report)
+	}
+}
+
+func TestGenerateDirectoryReport_IncludesNormalizedCohesion(t *testing.T) {
+	root := t.TempDir()
+	mustWriteFile(t, filepath.Join(root, "several.ts"), "const a = 1\nconst b = 2\n")
+	mustWriteFile(t, filepath.Join(root, "trivial.ts"), "const a = 1\n")
+	reportPath := filepath.Join(root, "report.txt")
+
+	if _, err := generateDirectoryReport(root, reportPath, reportOptions{
+		seam:     seamOptions{maxCut: 2, minCluster: 1},
+		frontend: mustFrontend(t, "typescript"),
+	}); err != nil {
+		t.Fatalf("generateDirectoryReport failed: %v", err)
+	}
+
+	report, err := os.ReadFile(reportPath)
+	if err != nil {
+		t.Fatalf("failed to read report file: %v", err)
+	}
+	assertContains(t, string(report), "\"normalizedCohesion\": 0,\n  \"trivial\": false")
+	assertContains(t, string(report), "\"normalizedCohesion\": null,\n  \"trivial\": true")
+}
+
+func analyzeTypescript(t *testing.T, src string) analysisOutput {
+	t.Helper()
+	module := frontend.Module{Name: "x.ts", Mode: "file", Files: []frontend.SourceFile{{Path: "x.ts", Src: src}}}
+	result, err := analyzeModule(mustFrontend(t, "typescript"), module, seamOptions{maxCut: 2, minCluster: 3})
+	if err != nil {
+		t.Fatalf("analyzeModule failed: %v", err)
+	}
+	return result
+}
+
+func assertScores(t *testing.T, label string, cohesion float64, normalized *float64, wantCohesion float64, wantNormalized float64) {
+	t.Helper()
+	if math.Abs(cohesion-wantCohesion) > 1e-9 {
+		t.Errorf("%s cohesion: want %v, got %v", label, wantCohesion, cohesion)
+	}
+	if normalized == nil {
+		t.Fatalf("%s normalized cohesion: want %v, got none", label, wantNormalized)
+	}
+	if math.Abs(*normalized-wantNormalized) > 1e-9 {
+		t.Errorf("%s normalized cohesion: want %v, got %v", label, wantNormalized, *normalized)
+	}
+}
+
+// captureStdout redirects os.Stdout to a file while fn runs and returns what was
+// printed.
+func captureStdout(t *testing.T, fn func()) string {
+	t.Helper()
+	f, err := os.Create(filepath.Join(t.TempDir(), "stdout"))
+	if err != nil {
+		t.Fatalf("failed to create capture file: %v", err)
+	}
+	defer f.Close()
+
+	original := os.Stdout
+	os.Stdout = f
+	defer func() { os.Stdout = original }()
+	fn()
+
+	if _, err := f.Seek(0, io.SeekStart); err != nil {
+		t.Fatalf("failed to rewind capture file: %v", err)
+	}
+	out, err := io.ReadAll(f)
+	if err != nil {
+		t.Fatalf("failed to read capture file: %v", err)
+	}
+	return string(out)
 }
 
 func mustWriteFile(t *testing.T, path string, content string) {

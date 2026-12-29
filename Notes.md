@@ -15,6 +15,8 @@ The output should be:
 {
   "numGroups": 1,
   "cohesion": 1,
+  "normalizedCohesion": 1,
+  "trivial": false,
   "groups": [
     {
       "groupId": 1,
@@ -51,6 +53,8 @@ Output:
 {
   "numGroups": 2,
   "cohesion": 0.5,
+  "normalizedCohesion": 0.3333333333333333,
+  "trivial": false,
   "groups": [
     {
       "groupId": 1,
@@ -92,6 +96,8 @@ Output:
 {
   "numGroups": 1,
   "cohesion": 1.0,
+  "normalizedCohesion": 1.0,
+  "trivial": false,
   "groups": [
     {
       "groupId": 1,

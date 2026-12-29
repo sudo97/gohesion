@@ -196,6 +196,7 @@ Current `UnitKind` values:
 ### CLI output DTOs (`main.go`)
 
 - `analysisOutput`
+- `outputNormalizedScore` (embedded in `analysisOutput` and `outputClass`)
 - `outputClass`
 - `outputGroup`
 - `outputSeam`
@@ -236,7 +237,17 @@ Interpretation:
 - lower values when split across similarly sized islands
 - for equal island count, larger dominant island => higher cohesion
 
-For empty input, cohesion returns `1`.
+Range: `[1/n, 1]`, where `n` is the total number of entries. For empty input, cohesion returns `1`.
+
+### Normalized score: `Islands.NormalizedCohesion()`
+
+Formula:
+
+`(C - 1/n) / (1 - 1/n)`
+
+Range: `[0, 1]`. `0` means all entries are isolated and `1` means a single island, regardless of module size.
+
+The formula is undefined for `n = 0` and `n = 1`. The method then returns `ok = false`, and the output marks the module or class as trivial (`normalizedCohesion: null`, `trivial: true` in JSON) instead of reporting a number.
 
 ---
 
@@ -460,7 +471,7 @@ Cut edge reconstruction treats graph as undirected in presentation (`A <-> B`) a
 
 ASCII output sections:
 
-- analysis summary (file, numGroups, cohesion)
+- analysis summary (file, numGroups, cohesion, normalizedCohesion)
 - module islands table
 - module seams table
 - per-class section with islands + seams tables

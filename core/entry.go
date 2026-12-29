@@ -38,6 +38,32 @@ func (islands Islands) Cohesion() float64 {
 	return cohesion
 }
 
+// NormalizedCohesion rescales Cohesion from [1/n, 1] to [0, 1], where n is the
+// total number of entries, so that modules of different sizes can be compared.
+//
+// Formula: (C - 1/n) / (1 - 1/n)
+//
+// It is 0 when every entry is isolated and 1 when all entries share one island.
+// The formula is undefined for n < 2; ok is false for these trivial inputs and
+// they have no normalized score.
+//
+// The computation uses the equivalent integer form
+// (sum(size(island)^2) - n) / (n^2 - n), which hits both bounds exactly.
+func (islands Islands) NormalizedCohesion() (score float64, ok bool) {
+	total := 0
+	sumOfSquares := 0
+	for _, group := range islands {
+		total += len(group)
+		sumOfSquares += len(group) * len(group)
+	}
+
+	if total < 2 {
+		return 0, false
+	}
+
+	return float64(sumOfSquares-total) / float64(total*total-total), true
+}
+
 func (e1 *Entry) Equal(e2 *Entry) bool {
 	if e1.Id != e2.Id || e1.Col != e2.Col || e1.Decl != e2.Decl || e1.Line != e2.Line {
 		return false

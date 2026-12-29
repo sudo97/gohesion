@@ -60,18 +60,28 @@ type outputGroup struct {
 	Seams   []outputSeam   `json:"seams"`
 }
 
+// outputNormalizedScore is the size-independent score reported next to the raw
+// cohesion. A unit with fewer than two nodes is trivial: it has no normalized
+// score, which is reported as null so that statistics can exclude it.
+type outputNormalizedScore struct {
+	NormalizedCohesion *float64 `json:"normalizedCohesion"`
+	Trivial            bool     `json:"trivial"`
+}
+
 type outputClass struct {
-	ClassName string        `json:"className"`
-	NumGroups int           `json:"numGroups"`
-	Cohesion  float64       `json:"cohesion"`
-	Groups    []outputGroup `json:"groups"`
+	ClassName string  `json:"className"`
+	NumGroups int     `json:"numGroups"`
+	Cohesion  float64 `json:"cohesion"`
+	outputNormalizedScore
+	Groups []outputGroup `json:"groups"`
 }
 
 type analysisOutput struct {
-	NumGroups int           `json:"numGroups"`
-	Cohesion  float64       `json:"cohesion"`
-	Groups    []outputGroup `json:"groups"`
-	Classes   []outputClass `json:"classes"`
+	NumGroups int     `json:"numGroups"`
+	Cohesion  float64 `json:"cohesion"`
+	outputNormalizedScore
+	Groups  []outputGroup `json:"groups"`
+	Classes []outputClass `json:"classes"`
 }
 
 // seamOptions bundles the graph-cut parameters that control seam detection so
@@ -306,11 +316,20 @@ func analyzeModule(languageFrontend frontend.Frontend, module frontend.Module, s
 
 	islands := core.GroupIslands(entries)
 	return analysisOutput{
-		NumGroups: len(islands),
-		Cohesion:  islands.Cohesion(),
-		Groups:    buildOutputGroups(entries, islands, seam),
-		Classes:   buildOutputClasses(classUnitAnalyses(unitAnalyses), seam),
+		NumGroups:             len(islands),
+		Cohesion:              islands.Cohesion(),
+		outputNormalizedScore: normalizedScore(islands),
+		Groups:                buildOutputGroups(entries, islands, seam),
+		Classes:               buildOutputClasses(classUnitAnalyses(unitAnalyses), seam),
 	}, nil
+}
+
+func normalizedScore(islands core.Islands) outputNormalizedScore {
+	score, ok := islands.NormalizedCohesion()
+	if !ok {
+		return outputNormalizedScore{Trivial: true}
+	}
+	return outputNormalizedScore{NormalizedCohesion: &score}
 }
 
 // resolveMode returns the concrete mode to pass to a frontend's Resolve. An
@@ -574,10 +593,11 @@ func buildOutputClasses(classes []frontend.UnitAnalysis, seam seamOptions) []out
 	out := make([]outputClass, 0, len(classes))
 	for _, c := range classes {
 		out = append(out, outputClass{
-			ClassName: c.Name,
-			NumGroups: len(c.Islands),
-			Cohesion:  c.Cohesion(),
-			Groups:    buildOutputGroups(c.Entries, c.Islands, seam),
+			ClassName:             c.Name,
+			NumGroups:             len(c.Islands),
+			Cohesion:              c.Cohesion(),
+			outputNormalizedScore: normalizedScore(c.Islands),
+			Groups:                buildOutputGroups(c.Entries, c.Islands, seam),
 		})
 	}
 	return out
@@ -639,6 +659,7 @@ func printAsciiReport(path string, result analysisOutput, tableMaxCol int) {
 	fmt.Printf("file: %s\n", path)
 	fmt.Printf("numGroups: %d\n", result.NumGroups)
 	fmt.Printf("cohesion: %.4f\n", result.Cohesion)
+	fmt.Printf("normalizedCohesion: %s\n", normalizedScoreLabel(result.outputNormalizedScore))
 	fmt.Println()
 
 	fmt.Println("Module islands")
@@ -659,10 +680,18 @@ func printAsciiReport(path string, result analysisOutput, tableMaxCol int) {
 		fmt.Printf("class: %s\n", class.ClassName)
 		fmt.Printf("numGroups: %d\n", class.NumGroups)
 		fmt.Printf("cohesion: %.4f\n", class.Cohesion)
+		fmt.Printf("normalizedCohesion: %s\n", normalizedScoreLabel(class.outputNormalizedScore))
 		printTable(tableMaxCol, []string{"groupId", "size", "members"}, islandRowsForGroups(class.Groups))
 		printTable(tableMaxCol, []string{"groupId", "seamId", "leftSize", "rightSize", "cutSize", "cutEdges", "leftMembers", "rightMembers"}, seamRowsForGroups(class.Groups))
 		fmt.Println()
 	}
+}
+
+func normalizedScoreLabel(score outputNormalizedScore) string {
+	if score.NormalizedCohesion == nil {
+		return "n/a (trivial: fewer than 2 nodes)"
+	}
+	return fmt.Sprintf("%.4f", *score.NormalizedCohesion)
 }
 
 func islandRowsForGroups(groups []outputGroup) [][]string {
