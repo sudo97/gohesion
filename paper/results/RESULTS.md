@@ -33,17 +33,10 @@ Each script writes its raw output to `raw/` and prints the tables below. Everyth
 
 ## Read this first: known measurement errors
 
-Two errors of the first measurement are fixed in the Svelte frontend, with tests: legacy `$:` statements were ignored (447 of the 965 Open WebUI components use them), and some template syntax was not parsed (49 Immich and 3 Open WebUI components). The changes are described under Experiment A. The following remain.
+Three errors of the first measurement are fixed in the Svelte frontend, with tests: legacy `$:` statements were ignored (447 of the 965 Open WebUI components use them), some template syntax was not parsed (49 Immich and 3 Open WebUI components), and `$store` in a script was not linked to `store` (13 Immich and 321 Open WebUI components). The changes are described under Experiment A. The following remain.
 
-1. **Svelte: `$store` in a script is not linked to `store`.** In a template, `{$i18n.t('Save')}` counts as a use of `const i18n = getContext('i18n')`. In a script, in `$:` statements and in `$derived` alike, `$i18n` is an unknown name and adds no edge. This concerns 333 Open WebUI components (`i18n` is the only such store in 267 of them) and 13 Immich components. The scores therefore understate cohesion. As an estimate, replacing `$name` by `name` in the scripts for every store the component declares changes the results as follows; node counts stay the same.
-
-   | Project | Tail (C < 1) | Mean C | Mean normalizedCohesion |
-   |---|---|---|---|
-   | immich | 62, would be 52 | 0.9404, would be 0.9467 | 0.9235, would be 0.9304 |
-   | open-webui | 156, would be 107 | 0.9658, would be 0.9759 | 0.9549, would be 0.9672 |
-
-2. **Some syntax is not parsed.** gohesion analyses a file even when its grammar fails on part of it, so declarations or edges can be missing. Affected: 10 Svelte components (listed under Experiment A), 30 TypeORM files and 4 zod files. In TypeORM 28 of the 30 files parse without errors with the plain TypeScript grammar; gohesion uses the TSX grammar for `.ts` files, which rejects casts such as `<ColumnType>value`.
-3. **Haskell and TypeScript scores are not comparable** with each other, because of the `external` nodes. The table with own declarations only shows how much of n is outside names.
+1. **Some syntax is not parsed.** gohesion analyses a file even when its grammar fails on part of it, so declarations or edges can be missing. Affected: 10 Svelte components (listed under Experiment A), 30 TypeORM files and 4 zod files. In TypeORM 28 of the 30 files parse without errors with the plain TypeScript grammar; gohesion uses the TSX grammar for `.ts` files, which rejects casts such as `<ColumnType>value`.
+2. **Haskell and TypeScript scores are not comparable** with each other, because of the `external` nodes. The table with own declarations only shows how much of n is outside names.
 
 ## Experiment A: open-source Svelte
 
@@ -58,6 +51,7 @@ Excluded: `__test__`, `test`, `stories` and similar directories, `*.test.*`, `*.
 
 - `$: x = expr` makes x a node, unless it is declared elsewhere, and links it to every declaration that `expr` references. The graph is the one `let x = $derived(expr)` gives. Destructuring targets work the same way.
 - `$: { … }`, `$: call(…)`, `$: if (…) …` and all other forms add no node and link the declarations they reference to each other, as `$effect` does.
+- `$store` in a script counts as a reference to `store` when the script declares it, for example `$i18n` after `const i18n = getContext('i18n')`. The template already worked this way. Runes such as `$state(…)` are not store references, and imported stores have no node, like all imports.
 - `export let` props were nodes already; there is now a test for it.
 
 The 52 components with parse errors contained four constructs. All are now supported, and no component of either project has markup that is not parsed.
@@ -71,9 +65,9 @@ The 52 components with parse errors contained four constructs. All are now suppo
 
 The regex and `as` fixes also touch 19 Open WebUI components whose markup had been accepted without an error, for example `{#each [ … ] as const as [value, label]}`.
 
-Compared with the first measurement, C changed in 10 Immich and 248 Open WebUI components, and n changed in 346 Open WebUI components. C fell in one, `common/ExperimentalBadge.svelte`, whose two `$:` declarations are now nodes but are not linked to the `i18n` store they use (error 1).
+Compared with the first measurement, C rose in 21 Immich and 266 Open WebUI components and fell in none. n changed in 346 Open WebUI components.
 
-**Still not parsed.** Ten components have a type in `<script>` that the TSX grammar rejects. The first measurement checked the markup only and did not report them. To see the effect, `import('…').` was removed from each file, after which all ten parse: nine keep the same n and C, and `MachineMenu.svelte` goes from n = 52 and C = 0.9253 to n = 51 and C = 0.9616.
+**Still not parsed.** Ten components have a type in `<script>` that the TSX grammar rejects. The first measurement checked the markup only and did not report them. To see the effect, `import('…').` was removed from each file, after which all ten parse: nine keep the same n and C, and `MachineMenu.svelte` goes from n = 52 and C = 0.9623 to n = 51 and C = 1.0000.
 
 | Construct | Files |
 |---|---|
@@ -88,24 +82,24 @@ Compared with the first measurement, C changed in 10 Immich and 248 Open WebUI c
 | trivial, n = 0 | 23 | 62 | 85 |
 | trivial, n = 1 | 26 | 31 | 57 |
 | non-trivial | 360 | 872 | 1232 |
-| non-trivial with one island | 298 of 360 (82.8%) | 716 of 872 (82.1%) | 1014 of 1232 (82.3%) |
-| mean C (non-trivial) | 0.9404 | 0.9658 | 0.9584 |
-| mean normalizedCohesion (non-trivial) | 0.9235 | 0.9549 | 0.9457 |
-| one island, 2–5 declarations | 123 of 140 (87.9%) | 306 of 334 (91.6%) | 429 of 474 (90.5%) |
-| one island, ≥15 declarations | 50 of 64 (78.1%) | 231 of 325 (71.1%) | 281 of 389 (72.2%) |
-| tail (C < 1) | 62 | 156 | 218 |
-| tail: median normalizedCohesion | 0.6111 | 0.8573 | 0.8182 |
-| tail: normalizedCohesion < 0.5 | 25 | 18 | 43 |
-| tail: at least one isolated declaration | 58 | 150 | 208 |
-| tail: no pair of declarations used together | 7 | 12 | 19 |
+| non-trivial with one island | 308 of 360 (85.6%) | 765 of 872 (87.7%) | 1073 of 1232 (87.1%) |
+| mean C (non-trivial) | 0.9467 | 0.9759 | 0.9674 |
+| mean normalizedCohesion (non-trivial) | 0.9304 | 0.9672 | 0.9564 |
+| one island, 2–5 declarations | 123 of 140 (87.9%) | 314 of 334 (94.0%) | 437 of 474 (92.2%) |
+| one island, ≥15 declarations | 54 of 64 (84.4%) | 257 of 325 (79.1%) | 311 of 389 (79.9%) |
+| tail (C < 1) | 52 | 107 | 159 |
+| tail: median normalizedCohesion | 0.5679 | 0.8750 | 0.8182 |
+| tail: normalizedCohesion < 0.5 | 23 | 16 | 39 |
+| tail: at least one isolated declaration | 47 | 98 | 145 |
+| tail: no pair of declarations used together | 7 | 11 | 18 |
 | ≥10 declarations | 115 | 444 | 559 |
-| ≥10 declarations: C < 1 | 25 | 114 | 139 |
-| ≥10 declarations: normalizedCohesion < 0.5 | 3 | 2 | 5 |
-| with a weak cut | 30 | 41 | 71 |
+| ≥10 declarations: C < 1 | 18 | 80 | 98 |
+| ≥10 declarations: normalizedCohesion < 0.5 | 2 | 2 | 4 |
+| with a weak cut | 30 | 38 | 68 |
 | weak cut: of those, C = 1 | 21 | 29 | 50 |
-| weak cut: only single-edge cuts | 9 | 13 | 22 |
-| weak cut: at least one two-edge cut | 21 | 28 | 49 |
-| median n, components with a cut | 12 | 27 | 17 |
+| weak cut: only single-edge cuts | 9 | 11 | 20 |
+| weak cut: at least one two-edge cut | 21 | 27 | 48 |
+| median n, components with a cut | 12 | 26.5 | 16 |
 | median n, C = 1 and no cut (non-trivial) | 6 | 8 | 7 |
 
 ### Only components without syntax errors
@@ -118,24 +112,24 @@ This leaves out the ten components listed above.
 | trivial, n = 0 | 23 | 62 | 85 |
 | trivial, n = 1 | 26 | 31 | 57 |
 | non-trivial | 356 | 866 | 1222 |
-| non-trivial with one island | 295 of 356 (82.9%) | 712 of 866 (82.2%) | 1007 of 1222 (82.4%) |
-| mean C (non-trivial) | 0.9398 | 0.9657 | 0.9582 |
-| mean normalizedCohesion (non-trivial) | 0.9228 | 0.9547 | 0.9454 |
-| one island, 2–5 declarations | 123 of 140 (87.9%) | 306 of 334 (91.6%) | 429 of 474 (90.5%) |
-| one island, ≥15 declarations | 50 of 63 (79.4%) | 229 of 321 (71.3%) | 279 of 384 (72.7%) |
-| tail (C < 1) | 61 | 154 | 215 |
-| tail: median normalizedCohesion | 0.6111 | 0.8571 | 0.8182 |
-| tail: normalizedCohesion < 0.5 | 25 | 18 | 43 |
-| tail: at least one isolated declaration | 57 | 148 | 205 |
-| tail: no pair of declarations used together | 7 | 12 | 19 |
+| non-trivial with one island | 305 of 356 (85.7%) | 761 of 866 (87.9%) | 1066 of 1222 (87.2%) |
+| mean C (non-trivial) | 0.9463 | 0.9758 | 0.9672 |
+| mean normalizedCohesion (non-trivial) | 0.9297 | 0.9670 | 0.9561 |
+| one island, 2–5 declarations | 123 of 140 (87.9%) | 314 of 334 (94.0%) | 437 of 474 (92.2%) |
+| one island, ≥15 declarations | 54 of 63 (85.7%) | 255 of 321 (79.4%) | 309 of 384 (80.5%) |
+| tail (C < 1) | 51 | 105 | 156 |
+| tail: median normalizedCohesion | 0.5357 | 0.8690 | 0.8055 |
+| tail: normalizedCohesion < 0.5 | 23 | 16 | 39 |
+| tail: at least one isolated declaration | 46 | 96 | 142 |
+| tail: no pair of declarations used together | 7 | 11 | 18 |
 | ≥10 declarations | 113 | 439 | 552 |
-| ≥10 declarations: C < 1 | 24 | 112 | 136 |
-| ≥10 declarations: normalizedCohesion < 0.5 | 3 | 2 | 5 |
-| with a weak cut | 29 | 40 | 69 |
+| ≥10 declarations: C < 1 | 17 | 78 | 95 |
+| ≥10 declarations: normalizedCohesion < 0.5 | 2 | 2 | 4 |
+| with a weak cut | 29 | 37 | 66 |
 | weak cut: of those, C = 1 | 21 | 29 | 50 |
-| weak cut: only single-edge cuts | 8 | 13 | 21 |
-| weak cut: at least one two-edge cut | 21 | 27 | 48 |
-| median n, components with a cut | 12 | 27 | 16 |
+| weak cut: only single-edge cuts | 8 | 11 | 19 |
+| weak cut: at least one two-edge cut | 21 | 26 | 47 |
+| median n, components with a cut | 12 | 26 | 16 |
 | median n, C = 1 and no cut (non-trivial) | 6 | 8 | 7 |
 
 ### 10 lowest normalizedCohesion (ties: more declarations first, then path)
@@ -240,7 +234,7 @@ A purely presentational component: four props, each rendered in its own place, a
 
 ### How the CLI was run
 
-Every component was analysed with the gohesion CLI, except the four with more than 3,000 edges: `chat/Chat.svelte` (8,175), `chat/FileNav.svelte` (7,235), `chat/MessageInput.svelte` (3,423) and `chat/Tabs.svelte` (3,227). The CLI tries every pair of edges, which would take hours for the largest. Their results come from `lab.PairSearch` (`lab/pairsearch.go`), which finds the same cuts with one linear bridge search per edge.
+Every component was analysed with the gohesion CLI, except the four with more than 3,000 edges: `chat/Chat.svelte` (8,346), `chat/FileNav.svelte` (7,239), `chat/MessageInput.svelte` (3,460) and `chat/Tabs.svelte` (3,240). The CLI tries every pair of edges, which would take hours for the largest. Their results come from `lab.PairSearch` (`lab/pairsearch.go`), which finds the same cuts with one linear bridge search per edge.
 
 `lab.PairSearch` was checked against the CLI on all other components it supports: 408 in Immich and 959 in Open WebUI, 1,367 in total, with byte-identical JSON in every case. It does not support files that declare classes; those three components come from the CLI only.
 
@@ -437,6 +431,4 @@ This is one program of 36 files, so it illustrates the theorem and does not meas
 
 ## Experiment E: sheet for expert review
 
-`expert-review.csv`: 268 components: 197 with C < 1 only, 50 with a weak cut only, 21 with both. Columns `rater1` and `rater2` (split / keep / unsure) and `notes` are empty. Several cuts in one component are separated by ` | `. The script refuses to overwrite a sheet that contains ratings.
-
-Raters should know about error 1 above: in some rows C < 1 only because a script uses a store such as `$i18n`.
+`expert-review.csv`: 209 components: 141 with C < 1 only, 50 with a weak cut only, 18 with both. Columns `rater1` and `rater2` (split / keep / unsure) and `notes` are empty. Several cuts in one component are separated by ` | `. The script refuses to overwrite a sheet that contains ratings.

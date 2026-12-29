@@ -33,7 +33,7 @@ func HasSyntaxError(src string) (bool, error) {
 func scriptHasSyntaxError(block scriptBlock, moduleNames map[string]struct{}) (bool, error) {
 	source := block.source
 	if !block.isModuleCtx {
-		rewritten, err := rewriteReactiveStatements(source, moduleNames)
+		rewritten, err := rewriteInstanceScript(source, moduleNames)
 		if err != nil {
 			return false, err
 		}

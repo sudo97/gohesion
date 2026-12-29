@@ -127,7 +127,7 @@ func parseScriptEntries(block scriptBlock, moduleNames map[string]struct{}) ([]c
 		return parseTypeScript(block.source)
 	}
 
-	rewritten, err := rewriteReactiveStatements(block.source, moduleNames)
+	rewritten, err := rewriteInstanceScript(block.source, moduleNames)
 	if err != nil {
 		return nil, err
 	}

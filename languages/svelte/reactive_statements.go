@@ -15,18 +15,19 @@ import (
 // to a name that already has a declaration of its own.
 const reactiveStandInPrefix = "$$reactive"
 
-// reactiveRewrite is an instance script whose legacy `$:` statements have been
-// spelled as the TypeScript they are equivalent to, so the TypeScript frontend
-// resolves their references by the same rules as everything else.
+// scriptRewrite is an instance script whose Svelte-only syntax has been spelled
+// as the TypeScript it is equivalent to, so the TypeScript frontend resolves its
+// references by the same rules as everything else.
 //
 //   - `$: x = expr` declares x when nothing else does: `let x = expr`.
 //   - `$: x = expr` for an x declared elsewhere becomes a stand-in declaration,
 //     whose references restore then hands to x.
 //   - Any other statement becomes a call taking the statement as a callback,
 //     which connects everything it mentions, like `$effect`.
+//   - `$store` becomes `store` when the script declares store.
 //
 // Line breaks are kept, and restore undoes the column shifts.
-type reactiveRewrite struct {
+type scriptRewrite struct {
 	source   string
 	standIns map[string]string
 	shifts   []columnShift
@@ -44,8 +45,8 @@ type sourceEdit struct {
 	text       string
 }
 
-func rewriteReactiveStatements(source string, moduleNames map[string]struct{}) (reactiveRewrite, error) {
-	unchanged := reactiveRewrite{source: source}
+func rewriteInstanceScript(source string, moduleNames map[string]struct{}) (scriptRewrite, error) {
+	unchanged := scriptRewrite{source: source}
 	if !strings.Contains(source, "$") {
 		return unchanged, nil
 	}
@@ -53,16 +54,12 @@ func rewriteReactiveStatements(source string, moduleNames map[string]struct{}) (
 	code := []byte(source)
 	tree, err := parseTypeScriptTree(code)
 	if err != nil {
-		return reactiveRewrite{}, err
+		return scriptRewrite{}, err
 	}
 	defer tree.Close()
 
 	root := tree.RootNode()
 	statements := reactiveStatements(root, code)
-	if len(statements) == 0 {
-		return unchanged, nil
-	}
-
 	rewriter := reactiveRewriter{
 		code:     code,
 		linkable: scriptEntryNames(source),
@@ -72,9 +69,13 @@ func rewriteReactiveStatements(source string, moduleNames map[string]struct{}) (
 	for i := range statements {
 		rewriter.rewrite(&statements[i])
 	}
+	rewriter.edits = append(rewriter.edits, storeReferenceEdits(root, code, rewriter.linkable)...)
+	if len(rewriter.edits) == 0 {
+		return unchanged, nil
+	}
 
 	rewritten, shifts := applySourceEdits(source, rewriter.edits)
-	return reactiveRewrite{source: rewritten, standIns: rewriter.standIns, shifts: shifts}, nil
+	return scriptRewrite{source: rewritten, standIns: rewriter.standIns, shifts: shifts}, nil
 }
 
 func parseTypeScriptTree(code []byte) (*tree_sitter.Tree, error) {
@@ -337,7 +338,7 @@ func endPosition(text string) (int, int) {
 
 // restore moves the entries of the rewritten script back to their original
 // columns and folds every stand-in into the declaration it stands for.
-func (r reactiveRewrite) restore(entries []core.Entry) []core.Entry {
+func (r scriptRewrite) restore(entries []core.Entry) []core.Entry {
 	if len(r.shifts) == 0 {
 		return entries
 	}
@@ -376,7 +377,7 @@ func (r reactiveRewrite) restore(entries []core.Entry) []core.Entry {
 	return kept
 }
 
-func (r reactiveRewrite) originalColumn(line int, column int) int {
+func (r scriptRewrite) originalColumn(line int, column int) int {
 	delta := 0
 	for _, shift := range r.shifts {
 		if shift.line == line && shift.column <= column {
